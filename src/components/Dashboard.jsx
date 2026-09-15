@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Upload } from 'lucide-react';
+import { DayLevelProgress } from './DayLevelProgress';
 
 export function Dashboard({
     totalEarnedToday,
@@ -54,25 +55,15 @@ export function Dashboard({
         }
     };
 
-    const formatTime = (totalSeconds) => {
-        const hours = Math.floor(totalSeconds / 3600);
-        const minutes = Math.floor((totalSeconds % 3600) / 60);
-        const seconds = Math.floor(totalSeconds % 60);
-        return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-    };
-
     return (
         <div className="card" style={{ marginBottom: '2rem' }}>
-            <div className="flex-between" style={{ alignItems: 'flex-start' }}>
+            <div className="flex-between" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
                 <div>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '0.5rem' }}>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '0.35rem' }}>
                         Total Earned Today
                     </div>
-                    <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--color-primary)' }}>
+                    <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--color-primary)', lineHeight: 1.1 }}>
                         ${totalEarnedToday.toFixed(2)}
-                    </div>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.2rem' }}>
-                        Time: {formatTime(totalSecondsToday || 0)}
                     </div>
                     <button
                         onClick={onResetEarnings}
@@ -173,6 +164,11 @@ export function Dashboard({
                         </div>
                     )}
                 </div>
+            </div>
+
+            {/* Progreso del Día Gamificado (4 Niveles RPG + Bloques) */}
+            <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '1.25rem', marginTop: '0.5rem' }}>
+                <DayLevelProgress totalSecondsToday={totalSecondsToday} />
             </div>
         </div>
     );

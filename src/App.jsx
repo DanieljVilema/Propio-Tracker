@@ -434,6 +434,8 @@ function App() {
                 currentEarnings={currentSessionEarnings}
                 durationSeconds={durationSeconds}
                 ratePerMinute={ratePerMinute}
+                goals={goals}
+                totalEarnings={totalEarnedToday}
               />
             </div>
 
