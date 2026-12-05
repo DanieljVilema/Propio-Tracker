@@ -1,0 +1,264 @@
+const STALE_FRAME_MS = 4500;
+const CUSTOM_PORTAL_KEY = 'customPortalOrigins';
+const CUSTOM_TRACKER_KEY = 'customTrackerOrigins';
+
+// Per-tab, per-frame active media state: { [tabId]: { [frameId]: { micActive, camActive, host, updatedAt } } }
+const tabFrames = new Map();
+const trackerPorts = new Set();
+
+let activeSinceMs = 0;
+let lastStopMs = 0;
+let wasHardwareActive = false;
+
+function pruneStaleFrames(now) {
+  for (const [tabId, framesMap] of tabFrames.entries()) {
+    for (const [frameId, info] of framesMap.entries()) {
+      if (now - info.updatedAt > STALE_FRAME_MS) {
+        framesMap.delete(frameId);
+      }
+    }
+    if (framesMap.size === 0) {
+      tabFrames.delete(tabId);
+    }
+  }
+}
+
+function aggregateState() {
+  const now = Date.now();
+  pruneStaleFrames(now);
+
+  let anyMic = false;
+  let anyCam = false;
+  const hosts = new Set();
+
+  for (const framesMap of tabFrames.values()) {
+    for (const info of framesMap.values()) {
+      if (info.host) hosts.add(info.host);
+      if (info.micActive) anyMic = true;
+      if (info.camActive) anyCam = true;
+    }
+  }
+
+  const isHardwareActive = anyMic || anyCam;
+  if (isHardwareActive && !wasHardwareActive) {
+    activeSinceMs = now;
+  } else if (!isHardwareActive && wasHardwareActive) {
+    lastStopMs = now;
+    activeSinceMs = 0;
+  }
+  wasHardwareActive = isHardwareActive;
+
+  updateActionBadge(anyMic, anyCam);
+
+  return {
+    ok: true,
+    source: 'extension',
+    version: 'Edge Ext v1.0',
+    watchedTabsCount: tabFrames.size,
+    watchedHosts: Array.from(hosts),
+    raw: {
+      mic: anyMic
+        ? [{ browser: 'msedge', active: true, startMs: activeSinceMs || now, stopMs: 0 }]
+        : lastStopMs > 0
+          ? [{ browser: 'msedge', active: false, startMs: 0, stopMs: lastStopMs }]
+          : [],
+      cam: anyCam
+        ? [{ browser: 'msedge', active: true, startMs: activeSinceMs || now, stopMs: 0 }]
+        : lastStopMs > 0
+          ? [{ browser: 'msedge', active: false, startMs: 0, stopMs: lastStopMs }]
+          : [],
+    },
+  };
+}
+
+function updateActionBadge(anyMic, anyCam) {
+  try {
+    if (anyCam) {
+      chrome.action.setBadgeText({ text: 'VRI' });
+      chrome.action.setBadgeBackgroundColor({ color: '#7c3aed' });
+    } else if (anyMic) {
+      chrome.action.setBadgeText({ text: 'OPI' });
+      chrome.action.setBadgeBackgroundColor({ color: '#16a34a' });
+    } else {
+      chrome.action.setBadgeText({ text: '' });
+    }
+  } catch {
+    // Ignore badge errors during worker restart
+  }
+}
+
+function broadcastSnapshot() {
+  const snapshot = aggregateState();
+  for (const port of trackerPorts) {
+    try {
+      port.postMessage({ type: 'BRIDGE_SNAPSHOT', payload: snapshot });
+    } catch {
+      trackerPorts.delete(port);
+    }
+  }
+  return snapshot;
+}
+
+async function syncCustomScripts() {
+  try {
+    const data = await chrome.storage.local.get([CUSTOM_PORTAL_KEY, CUSTOM_TRACKER_KEY]);
+    const customPortals = Array.isArray(data[CUSTOM_PORTAL_KEY]) ? data[CUSTOM_PORTAL_KEY] : [];
+    const customTrackers = Array.isArray(data[CUSTOM_TRACKER_KEY]) ? data[CUSTOM_TRACKER_KEY] : [];
+
+    const existing = await chrome.scripting.getRegisteredContentScripts();
+    const idsToUnregister = existing
+      .map((s) => s.id)
+      .filter((id) => id === 'propio-custom-portal-main' || id === 'propio-custom-portal-bridge' || id === 'propio-custom-tracker');
+    if (idsToUnregister.length > 0) {
+      await chrome.scripting.unregisterContentScripts({ ids: idsToUnregister });
+    }
+
+    const toRegister = [];
+    if (customPortals.length > 0) {
+      toRegister.push(
+        {
+          id: 'propio-custom-portal-main',
+          matches: customPortals,
+          js: ['portal-main-world.js'],
+          runAt: 'document_start',
+          world: 'MAIN',
+          allFrames: true,
+          persistAcrossSessions: true,
+        },
+        {
+          id: 'propio-custom-portal-bridge',
+          matches: customPortals,
+          js: ['portal-bridge.js'],
+          runAt: 'document_start',
+          allFrames: true,
+          persistAcrossSessions: true,
+        }
+      );
+    }
+    if (customTrackers.length > 0) {
+      toRegister.push({
+        id: 'propio-custom-tracker',
+        matches: customTrackers,
+        js: ['tracker-bridge.js'],
+        runAt: 'document_start',
+        persistAcrossSessions: true,
+      });
+    }
+
+    if (toRegister.length > 0) {
+      await chrome.scripting.registerContentScripts(toRegister);
+    }
+  } catch (err) {
+    console.warn('Could not sync custom domain scripts:', err);
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  syncCustomScripts();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  syncCustomScripts();
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'propio-tracker-ui') return;
+  trackerPorts.add(port);
+  try {
+    port.postMessage({ type: 'BRIDGE_SNAPSHOT', payload: aggregateState() });
+  } catch {
+    trackerPorts.delete(port);
+  }
+  port.onDisconnect.addListener(() => {
+    trackerPorts.delete(port);
+  });
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || !msg.type) return false;
+
+  if (msg.type === 'PORTAL_MEDIA_STATE' && sender.tab && typeof sender.tab.id === 'number') {
+    const tabId = sender.tab.id;
+    const frameId = typeof sender.frameId === 'number' ? sender.frameId : 0;
+    if (!tabFrames.has(tabId)) tabFrames.set(tabId, new Map());
+    tabFrames.get(tabId).set(frameId, {
+      micActive: Boolean(msg.micActive),
+      camActive: Boolean(msg.camActive),
+      host: msg.host || '',
+      updatedAt: Date.now(),
+    });
+    broadcastSnapshot();
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === 'PORTAL_TAB_READY' && sender.tab && typeof sender.tab.id === 'number') {
+    const tabId = sender.tab.id;
+    const frameId = typeof sender.frameId === 'number' ? sender.frameId : 0;
+    if (!tabFrames.has(tabId)) tabFrames.set(tabId, new Map());
+    if (!tabFrames.get(tabId).has(frameId)) {
+      tabFrames.get(tabId).set(frameId, {
+        micActive: false,
+        camActive: false,
+        host: msg.host || '',
+        updatedAt: Date.now(),
+      });
+    }
+    broadcastSnapshot();
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === 'PORTAL_TAB_UNLOAD' && sender.tab && typeof sender.tab.id === 'number') {
+    const tabId = sender.tab.id;
+    const frameId = typeof sender.frameId === 'number' ? sender.frameId : 0;
+    if (frameId === 0) {
+      tabFrames.delete(tabId);
+    } else if (tabFrames.has(tabId)) {
+      tabFrames.get(tabId).delete(frameId);
+    }
+    broadcastSnapshot();
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === 'GET_BRIDGE_SNAPSHOT') {
+    const snap = aggregateState();
+    chrome.storage.local
+      .get([CUSTOM_PORTAL_KEY, CUSTOM_TRACKER_KEY])
+      .then((data) => {
+        sendResponse({
+          ...snap,
+          customOrigins: {
+            portals: Array.isArray(data[CUSTOM_PORTAL_KEY]) ? data[CUSTOM_PORTAL_KEY] : [],
+            trackers: Array.isArray(data[CUSTOM_TRACKER_KEY]) ? data[CUSTOM_TRACKER_KEY] : [],
+          },
+        });
+      })
+      .catch(() => {
+        sendResponse(snap);
+      });
+    return true;
+  }
+
+  if (msg.type === 'SYNC_CUSTOM_ORIGINS') {
+    syncCustomScripts().then(() => {
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+
+  return false;
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabFrames.delete(tabId)) {
+    broadcastSnapshot();
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === 'loading' && tabFrames.delete(tabId)) {
+    broadcastSnapshot();
+  }
+});

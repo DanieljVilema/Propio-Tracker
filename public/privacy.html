@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <title>Privacy Policy — Propio Tracker &amp; Auto Call Sensor</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131822;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2.5rem 1.25rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+    }
+    h1 { margin-top: 0; font-size: 1.55rem; letter-spacing: -0.02em; }
+    h2 { margin-top: 1.6rem; font-size: 1.05rem; color: var(--accent); }
+    p, li { color: #cbd5e1; font-size: 0.94rem; }
+    ul { padding-left: 1.25rem; }
+    a { color: #38bdf8; }
+    .meta { font-size: 0.82rem; color: var(--muted); margin-bottom: 1.5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy Policy</h1>
+    <div class="meta">Propio Tracker Web App &amp; Microsoft Edge Extension (&ldquo;Propio Tracker — Auto Call Sensor&rdquo;)</div>
+
+    <h2>1. Zero Audio or Video Recording</h2>
+    <p>
+      The Propio Auto Call Sensor browser extension observes only whether WebRTC microphone or camera
+      streams are currently open or closed (<code>MediaStreamTrack.readyState</code>) on interpreter portal
+      tabs in order to start and stop your personal call timer automatically. It never records, samples,
+      stores, or transmits any audio, video, patient information, or page content.
+    </p>
+
+    <h2>2. Local-First Shift Storage</h2>
+    <p>
+      By default, all call timers, daily totals, pay rates, paycheck goals, and schedule preferences are stored
+      strictly in your browser&apos;s <code>localStorage</code> and never leave your device.
+    </p>
+
+    <h2>3. Optional Google Sign-In &amp; Colleague League</h2>
+    <p>
+      If you voluntarily sign in with Google to back up your daily summaries or compete in the Colleague League:
+    </p>
+    <ul>
+      <li>Only your display name, profile avatar URL, daily call minutes/earnings totals, and goal preferences are saved to Firebase Firestore under your account.</li>
+      <li>No browsing history, portal screenshots, or audio streams are ever collected or shared.</li>
+    </ul>
+
+    <h2>4. Extension Permissions</h2>
+    <ul>
+      <li><strong>Propio portal domains:</strong> Runs the WebRTC call-state detector inside active interpreter portal tabs.</li>
+      <li><strong>Propio Tracker origins:</strong> Relays active/ended call status flags directly to your open dashboard tab.</li>
+      <li><strong>Optional host permissions:</strong> Requested only if you explicitly click <em>+ Watch as Interpreter Portal</em> in the extension popup for a custom domain.</li>
+    </ul>
+
+    <p style="margin-top: 2rem;">
+      <a href="/">← Back to Propio Tracker</a>
+    </p>
+  </main>
+</body>
+</html>

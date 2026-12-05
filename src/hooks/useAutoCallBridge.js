@@ -1,0 +1,360 @@
+import { useState, useEffect, useRef } from 'react';
+
+const BRIDGE_URL = 'http://127.0.0.1:47832/status';
+
+/**
+ * Connects to the local Windows OS Mic/Camera Bridge (`127.0.0.1:47832`)
+ * and runs a smart call-detection state machine:
+ *  - Filters to target browser(s) (ignores Discord, Zoom, Teams, etc.)
+ *  - Distinguishes OPI (Mic only) vs VRI (Mic + Webcam)
+ *  - Applies a retroactive minimum duration threshold (`minCallSeconds`) so
+ *    short login hardware checks are ignored WITHOUT losing the initial seconds
+ *    of real calls!
+ *  - Applies a 2.5s hangup grace buffer while preserving exact stop timestamps.
+ */
+export function useAutoCallBridge({
+  isArmed = true,
+  enableLocalPolling = false,
+  browserFilter = 'any',
+  minCallSeconds = 10,
+  graceSeconds = 2.5,
+  onAutoStart,
+  onAutoUpgradeType,
+  onAutoStop,
+}) {
+  const [bridgeConnected, setBridgeConnected] = useState(false);
+  const [bridgeInfo, setBridgeInfo] = useState(null);
+  const [verifyingCall, setVerifyingCall] = useState(null); // { elapsedSec, targetSec, callType, browsers }
+  const [lastIgnoredNotice, setLastIgnoredNotice] = useState(null);
+
+  const callbacksRef = useRef({ onAutoStart, onAutoUpgradeType, onAutoStop });
+  useEffect(() => {
+    callbacksRef.current = { onAutoStart, onAutoUpgradeType, onAutoStop };
+  }, [onAutoStart, onAutoUpgradeType, onAutoStop]);
+
+  const machineRef = useRef({
+    phase: 'idle', // 'idle' | 'verifying' | 'active' | 'grace'
+    candidateStartMs: 0,
+    callType: 'OPI',
+    browsers: [],
+    graceStartedAtMs: 0,
+    exactStopMs: 0,
+    verifyDropMs: 0,
+  });
+  const extLastSeenMsRef = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timerId = null;
+    let graceTimer = null;
+    let verifyTimer = null;
+
+    function clearGraceTimer() {
+      if (graceTimer) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+      }
+    }
+
+    function clearVerifyTimer() {
+      if (verifyTimer) {
+        clearTimeout(verifyTimer);
+        verifyTimer = null;
+      }
+    }
+
+    // If user pauses auto-tracking while verifying, reset internal ref cleanly
+    if (!isArmed && machineRef.current.phase === 'verifying') {
+      machineRef.current.phase = 'idle';
+    }
+
+    function onExtensionMessage(event) {
+      if (
+        event.source !== window ||
+        !event.data ||
+        event.data.source !== 'PROPIO_TRACKER_EXTENSION' ||
+        event.data.type !== 'BRIDGE_SNAPSHOT'
+      ) {
+        return;
+      }
+      const payload = event.data.payload;
+      if (!cancelled && payload?.ok) {
+        extLastSeenMsRef.current = Date.now();
+        setBridgeConnected(true);
+        setBridgeInfo(payload);
+        processHardwareSample(payload);
+      }
+    }
+
+    window.addEventListener('message', onExtensionMessage);
+    try {
+      window.postMessage(
+        { source: 'PROPIO_TRACKER_APP', type: 'PING_EXTENSION' },
+        window.location.origin
+      );
+    } catch {
+      // Ignore cross-origin ping error
+    }
+
+    async function poll() {
+      const extFresh = Date.now() - extLastSeenMsRef.current < 6000;
+      if (!enableLocalPolling || extFresh) {
+        if (!enableLocalPolling && extLastSeenMsRef.current > 0 && !extFresh) {
+          extLastSeenMsRef.current = 0;
+          setBridgeConnected(false);
+          setBridgeInfo(null);
+        }
+        if (!cancelled) {
+          timerId = setTimeout(poll, extFresh ? 2500 : 3000);
+        }
+        return;
+      }
+
+      let connectedNow = false;
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 1500);
+        const res = await fetch(BRIDGE_URL, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        clearTimeout(timeout);
+
+        if (res.ok) {
+          const data = await res.json();
+          if (!cancelled && data?.ok) {
+            connectedNow = true;
+            setBridgeConnected(true);
+            setBridgeInfo(data);
+            processHardwareSample(data);
+          }
+        } else if (!cancelled) {
+          setBridgeConnected(false);
+        }
+      } catch {
+        if (!cancelled && Date.now() - extLastSeenMsRef.current >= 6000) {
+          setBridgeConnected(false);
+          if (machineRef.current.phase === 'verifying') {
+            machineRef.current.phase = 'idle';
+            setVerifyingCall(null);
+          }
+        }
+      }
+
+      if (!cancelled) {
+        timerId = setTimeout(poll, connectedNow ? 1000 : 3500);
+      }
+    }
+
+    function processHardwareSample(data) {
+      const m = machineRef.current;
+      const now = Date.now();
+
+      const rawMic = Array.isArray(data?.raw?.mic) ? data.raw.mic : [];
+      const rawCam = Array.isArray(data?.raw?.cam) ? data.raw.cam : [];
+
+      const isExtSource = data?.source === 'extension';
+      const matchesFilter = (item) =>
+        isExtSource || browserFilter === 'any' || item.browser === browserFilter;
+
+      const activeMic = rawMic.filter((i) => i.active && matchesFilter(i));
+      const activeCam = rawCam.filter((i) => i.active && matchesFilter(i));
+
+      const isMicOn = activeMic.length > 0;
+      const isCamOn = activeCam.length > 0;
+      const isHardwareOn = isMicOn || isCamOn;
+      const detectedBrowsers = [
+        ...new Set([...activeMic, ...activeCam].map((i) => i.browser)),
+      ];
+
+      // Determine kernel-reported start timestamp (bounded to recent window if stale)
+      const kernelStarts = [...activeMic, ...activeCam]
+        .map((i) => Number(i.startMs || 0))
+        .filter((ms) => ms > 0 && now - ms < 6 * 3600 * 1000);
+      const earliestStartMs =
+        kernelStarts.length > 0 ? Math.min(...kernelStarts) : now;
+
+      const kernelStops = [...rawMic, ...rawCam]
+        .filter(matchesFilter)
+        .map((i) => Number(i.stopMs || 0))
+        .filter((ms) => ms > 0);
+      const latestStopMs =
+        kernelStops.length > 0 ? Math.max(...kernelStops) : now;
+
+      if (!isArmed) {
+        return;
+      }
+
+      if (m.phase === 'idle') {
+        if (isHardwareOn) {
+          // If hardware was already running before arming, start from earliestStartMs if very recent (< 30s), else now
+          const startAnchor =
+            now - earliestStartMs <= Math.max(minCallSeconds * 1000 + 5000, 30000)
+              ? earliestStartMs
+              : now;
+          m.phase = 'verifying';
+          m.candidateStartMs = startAnchor;
+          m.callType = isCamOn ? 'VRI' : 'OPI';
+          m.browsers = detectedBrowsers;
+          m.verifyDropMs = 0;
+
+          const elapsedSec = Math.max(0, (now - m.candidateStartMs) / 1000);
+          if (elapsedSec >= minCallSeconds) {
+            m.phase = 'active';
+            setVerifyingCall(null);
+            callbacksRef.current.onAutoStart?.({
+              startTimeMs: m.candidateStartMs,
+              callType: m.callType,
+              browsers: m.browsers,
+            });
+          } else {
+            setVerifyingCall({
+              elapsedSec,
+              targetSec: minCallSeconds,
+              callType: m.callType,
+              browsers: m.browsers,
+            });
+            clearVerifyTimer();
+            const remainingMs = Math.max(250, minCallSeconds * 1000 - (now - m.candidateStartMs));
+            verifyTimer = setTimeout(() => {
+              if (cancelled || machineRef.current.phase !== 'verifying') return;
+              if (machineRef.current.verifyDropMs === 0) {
+                machineRef.current.phase = 'active';
+                setVerifyingCall(null);
+                callbacksRef.current.onAutoStart?.({
+                  startTimeMs: machineRef.current.candidateStartMs,
+                  callType: machineRef.current.callType,
+                  browsers: machineRef.current.browsers,
+                });
+              }
+            }, remainingMs);
+          }
+        }
+        return;
+      }
+
+      if (m.phase === 'verifying') {
+        if (isCamOn && m.callType !== 'VRI') {
+          m.callType = 'VRI';
+        }
+        if (detectedBrowsers.length > 0) {
+          m.browsers = detectedBrowsers;
+        }
+
+        if (isHardwareOn) {
+          m.verifyDropMs = 0;
+          const elapsedSec = Math.max(0, (now - m.candidateStartMs) / 1000);
+          if (elapsedSec >= minCallSeconds) {
+            clearVerifyTimer();
+            m.phase = 'active';
+            setVerifyingCall(null);
+            callbacksRef.current.onAutoStart?.({
+              startTimeMs: m.candidateStartMs,
+              callType: m.callType,
+              browsers: m.browsers,
+            });
+          } else {
+            setVerifyingCall({
+              elapsedSec,
+              targetSec: minCallSeconds,
+              callType: m.callType,
+              browsers: m.browsers,
+            });
+          }
+        } else {
+          // Brief 1.5s tolerance in case browser flickers mic during handshake
+          if (!m.verifyDropMs) {
+            m.verifyDropMs = now;
+          } else if (now - m.verifyDropMs >= 1500) {
+            clearVerifyTimer();
+            const briefSec = Math.max(
+              1,
+              Math.round((m.verifyDropMs - m.candidateStartMs) / 1000)
+            );
+            m.phase = 'idle';
+            m.verifyDropMs = 0;
+            setVerifyingCall(null);
+            setLastIgnoredNotice({
+              seconds: briefSec,
+              at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            });
+          }
+        }
+        return;
+      }
+
+      if (m.phase === 'active') {
+        if (isHardwareOn) {
+          clearGraceTimer();
+          if (isCamOn && m.callType !== 'VRI') {
+            m.callType = 'VRI';
+            callbacksRef.current.onAutoUpgradeType?.('VRI');
+          }
+        } else {
+          m.phase = 'grace';
+          m.graceStartedAtMs = now;
+          m.exactStopMs =
+            latestStopMs >= m.candidateStartMs && now - latestStopMs < 10000
+              ? latestStopMs
+              : now;
+          clearGraceTimer();
+          graceTimer = setTimeout(() => {
+            if (cancelled || machineRef.current.phase !== 'grace') return;
+            const stopMs =
+              machineRef.current.exactStopMs || machineRef.current.graceStartedAtMs || Date.now();
+            machineRef.current.phase = 'idle';
+            machineRef.current.graceStartedAtMs = 0;
+            callbacksRef.current.onAutoStop?.({ endTimeMs: stopMs });
+          }, Math.max(200, graceSeconds * 1000));
+        }
+        return;
+      }
+
+      if (m.phase === 'grace') {
+        if (isHardwareOn) {
+          // Stream resumed within grace window (e.g. device switch) -> keep call alive!
+          clearGraceTimer();
+          m.phase = 'active';
+          m.graceStartedAtMs = 0;
+          if (isCamOn && m.callType !== 'VRI') {
+            m.callType = 'VRI';
+            callbacksRef.current.onAutoUpgradeType?.('VRI');
+          }
+        } else if ((now - m.graceStartedAtMs) / 1000 >= graceSeconds) {
+          clearGraceTimer();
+          const stopMs = m.exactStopMs || m.graceStartedAtMs || now;
+          m.phase = 'idle';
+          m.graceStartedAtMs = 0;
+          callbacksRef.current.onAutoStop?.({
+            endTimeMs: stopMs,
+          });
+        }
+      }
+    }
+
+    poll();
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('message', onExtensionMessage);
+      if (timerId) clearTimeout(timerId);
+      clearGraceTimer();
+      clearVerifyTimer();
+    };
+  }, [isArmed, enableLocalPolling, browserFilter, minCallSeconds, graceSeconds]);
+
+  const forceResetBridgeCall = () => {
+    machineRef.current.phase = 'idle';
+    machineRef.current.graceStartedAtMs = 0;
+    machineRef.current.verifyDropMs = 0;
+    setVerifyingCall(null);
+  };
+
+  return {
+    bridgeConnected,
+    bridgeInfo,
+    verifyingCall: isArmed ? verifyingCall : null,
+    lastIgnoredNotice,
+    forceResetBridgeCall,
+  };
+}

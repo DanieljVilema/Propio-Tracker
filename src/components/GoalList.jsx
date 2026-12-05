@@ -1,134 +1,311 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Trash2, CheckCircle } from 'lucide-react';
+import {
+  Trash2,
+  Check,
+  Plus,
+  Receipt,
+  PiggyBank,
+  ShoppingBag,
+  Gift,
+  Flag,
+} from 'lucide-react';
 
-function GoalItem({ goal, progressAmount, onDeleteGoal }) {
-    const [jumpKey, setJumpKey] = useState(0);
-    const [animationClass, setAnimationClass] = useState('');
-    const prevAmountRef = useRef(progressAmount);
-    const percent = Math.min(100, (progressAmount / goal.cost) * 100);
-    const isCompleted = percent >= 100;
+const GOAL_CATEGORIES = [
+  { id: 'bills', label: 'Bills', icon: Receipt, color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.14)' },
+  { id: 'savings', label: 'Savings', icon: PiggyBank, color: '#4ade80', bg: 'rgba(34, 197, 94, 0.14)' },
+  { id: 'personal', label: 'Personal', icon: ShoppingBag, color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)' },
+  { id: 'reward', label: 'Reward', icon: Gift, color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.14)' },
+];
 
-    useEffect(() => {
-        const prev = prevAmountRef.current;
-        const current = progressAmount;
-
-        // Compare based on what the user SEES (2 decimal places)
-        const prevDisplay = prev.toFixed(2);
-        const currentDisplay = current.toFixed(2);
-
-        if (currentDisplay !== prevDisplay && current > prev) {
-            const prevDollar = prevDisplay.split('.')[0];
-            const currentDollar = currentDisplay.split('.')[0];
-
-            if (currentDollar !== prevDollar) {
-                setAnimationClass('animate-jump-big-a');
-            } else {
-                setAnimationClass('animate-jump-small-a');
-            }
-
-            // Increment key to force re-render of the animated element
-            setJumpKey(k => k + 1);
-        }
-
-        prevAmountRef.current = current;
-    }, [progressAmount]);
-
-    return (
-        <div style={{ position: 'relative' }}>
-            <div className="flex-between" style={{ marginBottom: '0.5rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span style={{ fontWeight: '600', fontSize: '1.1rem' }}>{goal.name}</span>
-                    {isCompleted && <CheckCircle size={16} color="var(--color-primary)" />}
-                </div>
-                <div style={{ color: 'var(--text-secondary)' }}>
-                    <span style={{ color: isCompleted ? 'var(--color-primary)' : 'white' }}>
-                        ${progressAmount.toFixed(2)}
-                    </span>
-                    {' / '}
-                    ${goal.cost.toFixed(2)}
-                </div>
-            </div>
-
-            {/* Progress Bar Background */}
-            <div
-                key={jumpKey}
-                className={animationClass}
-                style={{
-                    height: '12px',
-                    backgroundColor: 'rgba(255,255,255,0.1)',
-                    borderRadius: '6px',
-                    overflow: 'hidden',
-                    position: 'relative',
-                    transformOrigin: 'center left'
-                }}>
-                {/* Fill */}
-                <div
-                    className={!isCompleted && percent > 0 ? "progress-bar-active" : ""}
-                    style={{
-                        height: '100%',
-                        width: `${percent}%`,
-                        backgroundColor: isCompleted ? 'var(--color-primary)' : 'var(--color-accent)',
-                        transition: 'width 0.5s ease-out',
-                        boxShadow: isCompleted ? '0 0 10px var(--color-primary)' : 'none'
-                    }} />
-            </div>
-
-            <button
-                onClick={() => onDeleteGoal(goal.id)}
-                style={{
-                    position: 'absolute',
-                    right: '-40px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--text-secondary)',
-                    cursor: 'pointer',
-                    opacity: 0.5
-                }}
-                onMouseEnter={(e) => e.target.style.opacity = 1}
-                onMouseLeave={(e) => e.target.style.opacity = 0.5}
-                title="Remove Goal"
-            >
-                <Trash2 size={18} />
-            </button>
-        </div>
-    );
+function getCategoryMeta(catId) {
+  return GOAL_CATEGORIES.find((c) => c.id === catId) || GOAL_CATEGORIES[2];
 }
 
-export function GoalList({ goals, totalEarnings, onDeleteGoal }) {
-    // Pre-calculate progress amounts for each goal using reduce
-    const goalsWithProgress = React.useMemo(() => {
-        const result = goals.reduce((acc, goal) => {
-            const progressAmount = Math.max(0, Math.min(acc.remainingFuel, goal.cost));
-            return {
-                remainingFuel: acc.remainingFuel - progressAmount,
-                items: [...acc.items, { ...goal, progressAmount }]
-            };
-        }, { remainingFuel: totalEarnings, items: [] });
-        return result.items;
-    }, [goals, totalEarnings]);
+function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
+  const barTrackRef = useRef(null);
+  const prevAmountRef = useRef(goal.earnedAmount);
+  const cat = getCategoryMeta(goal.category);
+  const CatIcon = cat.icon;
 
-    return (
-        <div className="card">
-            <h2 style={{ marginTop: 0, marginBottom: '1.5rem' }}>My Goals</h2>
+  useEffect(() => {
+    const prev = prevAmountRef.current;
+    const current = goal.earnedAmount;
+    if (current > prev && Math.floor(current) > Math.floor(prev) && barTrackRef.current) {
+      barTrackRef.current.animate(
+        [
+          { transform: 'scaleY(1)', filter: 'brightness(1)' },
+          { transform: 'scaleY(1.35)', filter: 'brightness(1.45)', offset: 0.4 },
+          { transform: 'scaleY(1)', filter: 'brightness(1)' },
+        ],
+        { duration: 340, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+      );
+    }
+    prevAmountRef.current = current;
+  }, [goal.earnedAmount]);
 
-            {goals.length === 0 && (
-                <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem' }}>
-                    No goals set yet. Add one below!
-                </div>
-            )}
+  const showProjected = !goal.isFunded && goal.projectedPct > goal.earnedPct;
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                {goalsWithProgress.map((goal) => (
-                    <GoalItem
-                        key={goal.id}
-                        goal={goal}
-                        progressAmount={goal.progressAmount}
-                        onDeleteGoal={onDeleteGoal}
-                    />
-                ))}
-            </div>
+  return (
+    <div className="goal-row">
+      <div className="flex-between" style={{ marginBottom: '0.45rem', gap: '0.65rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0, flexWrap: 'wrap' }}>
+          <span
+            className="category-badge"
+            style={{ background: cat.bg, color: cat.color }}
+            title={`Category: ${cat.label}`}
+          >
+            <CatIcon size={11} />
+            {cat.label}
+          </span>
+
+          <span
+            style={{
+              fontWeight: 600,
+              fontSize: '0.92rem',
+              color: goal.isFunded ? 'var(--text-secondary)' : '#f8fafc',
+            }}
+          >
+            {goal.name}
+          </span>
+
+          {goal.isFunded ? (
+            <span className="goal-badge funded">
+              <Check size={11} /> Covered
+            </span>
+          ) : goal.willUnlock && goal.unlockLabel ? (
+            <span className="goal-badge projected">Covered {goal.unlockLabel}</span>
+          ) : goal.shortfallFromPlan > 0 ? (
+            <span className="goal-badge muted">${goal.shortfallFromPlan.toFixed(0)} short</span>
+          ) : null}
+
+          {isActiveGoal && isCallActive && !goal.isFunded && (
+            <span className="goal-badge live">Funding live</span>
+          )}
         </div>
-    );
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
+          <span className="font-mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+            <strong style={{ color: goal.isFunded ? '#4ade80' : '#f8fafc' }}>
+              ${goal.earnedAmount.toFixed(0)}
+            </strong>{' '}
+            / ${goal.cost.toFixed(0)}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => onDeleteGoal(goal.id)}
+            className="goal-delete-btn"
+            aria-label={`Remove goal ${goal.name}`}
+            title="Remove item"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={barTrackRef}
+        style={{
+          position: 'relative',
+          height: '7px',
+          backgroundColor: '#1e2736',
+          borderRadius: '999px',
+          overflow: 'hidden',
+        }}
+      >
+        {showProjected && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: `${goal.projectedPct}%`,
+              background: 'rgba(56, 189, 248, 0.36)',
+              borderRadius: '999px',
+              transition: 'width 0.3s ease',
+            }}
+          />
+        )}
+        <div
+          className={isActiveGoal && isCallActive && !goal.isFunded ? 'progress-bar-active' : ''}
+          style={{
+            position: 'relative',
+            height: '100%',
+            width: `${goal.earnedPct}%`,
+            background: goal.isFunded
+              ? '#22c55e'
+              : 'linear-gradient(90deg, #16a34a, #4ade80)',
+            borderRadius: '999px',
+            transition: 'width 0.35s ease-out',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function GoalList({
+  goalMilestones = [],
+  paycheckGoal = 600,
+  totalAllocatedGoals = 0,
+  activeGoalId = null,
+  isCallActive = false,
+  onAddGoal,
+  onDeleteGoal,
+  onSyncMainGoal,
+}) {
+  const [name, setName] = useState('');
+  const [cost, setCost] = useState('');
+  const [category, setCategory] = useState('bills');
+  const [showAddForm, setShowAddForm] = useState(false);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const parsedCost = parseFloat(cost);
+    if (!name.trim() || isNaN(parsedCost) || parsedCost <= 0) return;
+    onAddGoal({ name: name.trim(), cost: parsedCost, category });
+    setName('');
+    setCost('');
+    setShowAddForm(false);
+  };
+
+  const isFormVisible = showAddForm || goalMilestones.length === 0;
+  const unallocated = Math.max(0, paycheckGoal - totalAllocatedGoals);
+  const exceedsMain = totalAllocatedGoals > paycheckGoal + 1;
+
+  return (
+    <section className="card">
+      <div className="flex-between" style={{ marginBottom: '1.1rem', gap: '0.65rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+          <Flag size={14} color="#38bdf8" />
+          <span className="section-label" style={{ color: '#e2e8f0' }}>
+            What Your ${Math.round(paycheckGoal)} Pays For
+          </span>
+          {goalMilestones.length > 0 && (
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              {exceedsMain
+                ? `$${Math.round(totalAllocatedGoals)} listed`
+                : unallocated > 0
+                ? `$${Math.round(totalAllocatedGoals)} assigned · $${Math.round(unallocated)} free`
+                : '100% assigned'}
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {exceedsMain && onSyncMainGoal && (
+            <button
+              type="button"
+              onClick={() => onSyncMainGoal(Math.round(totalAllocatedGoals))}
+              className="editable-tag"
+              style={{ color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.35)' }}
+            >
+              Set main goal to ${Math.round(totalAllocatedGoals)}
+            </button>
+          )}
+
+          {goalMilestones.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAddForm((s) => !s)}
+              className="editable-tag"
+              style={{ color: '#f8fafc' }}
+            >
+              <Plus size={12} /> {showAddForm ? 'Close' : 'Add Goal'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {goalMilestones.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+          {goalMilestones.map((goal) => (
+            <GoalItemRow
+              key={goal.id}
+              goal={goal}
+              isActiveGoal={goal.id === activeGoalId}
+              isCallActive={isCallActive}
+              onDeleteGoal={onDeleteGoal}
+            />
+          ))}
+        </div>
+      ) : (
+        <p style={{ margin: '0 0 0.85rem', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+          Break your ${Math.round(paycheckGoal)} target into concrete items (Bills, Savings, Personal, or a Reward) so you see exactly what your shifts are paying for.
+        </p>
+      )}
+
+      {isFormVisible && (
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            marginTop: goalMilestones.length > 0 ? '1.1rem' : 0,
+            paddingTop: goalMilestones.length > 0 ? '0.95rem' : 0,
+            borderTop: goalMilestones.length > 0 ? '1px solid var(--border-subtle)' : 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.65rem',
+          }}
+        >
+          {/* Simple Goal Type Selector */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginRight: '0.2rem' }}>
+              Type:
+            </span>
+            {GOAL_CATEGORIES.map((c) => {
+              const Icon = c.icon;
+              const selected = category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setCategory(c.id)}
+                  className="category-pick-btn"
+                  style={{
+                    background: selected ? c.bg : 'transparent',
+                    borderColor: selected ? c.color : 'var(--border-subtle)',
+                    color: selected ? c.color : 'var(--text-muted)',
+                  }}
+                >
+                  <Icon size={12} /> {c.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 110px auto',
+              gap: '0.5rem',
+              alignItems: 'center',
+            }}
+          >
+            <input
+              id="goal-name-input"
+              name="goalName"
+              type="text"
+              className="input"
+              placeholder="e.g. Rent & Internet, Emergency Savings, Headset..."
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <input
+              id="goal-cost-input"
+              name="goalCost"
+              type="number"
+              step="1"
+              min="1"
+              className="input font-mono"
+              placeholder="$ Amount"
+              value={cost}
+              onChange={(e) => setCost(e.target.value)}
+            />
+            <button type="submit" className="btn btn-primary" style={{ padding: '0.58rem 0.9rem' }}>
+              <Plus size={15} /> Add
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
 }

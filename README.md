@@ -1,78 +1,50 @@
-# Propio Tracker — Offline-First Call & Earnings Analytics Web App
+# Propio Tracker
 
-A real-time call timer and financial analytics Single-Page Application (SPA) built for remote bilingual interpreters to eliminate portal latency, compute live fractional per-minute earnings during active calls, and track daily and biweekly pay-cycle targets without losing data during network drops.
+A real-time shift tracker, paycheck pace simulator, and goal runway dashboard built for OPI/VRI medical and remote interpreters.
 
-## Key Features
+## Core Features
 
-- **Real-Time Call Timer Engine (`CallTracker`):** One-click start/stop call tracking with live elapsed seconds and instant per-minute fractional earnings calculation.
-- **Earnings & Pay-Cycle Dashboard (`Dashboard`, `DayLevelProgress`):** Tracks daily earnings, initial balance adjustments, configurable per-minute rates, and progress toward biweekly pay-cycle targets (`utils/dateUtils.js`).
-- **Custom Financial Goals (`GoalList`, `AddGoalForm`):** Create and monitor personal income/savings milestones directly against live session earnings.
-- **Personal Stats & Anonymous Leaderboard (`MyStats`, `Leaderboard`, `NicknameModal`):** Visualizes historical productivity metrics and optional nickname-based peer leaderboards.
-- **Dual-Tier Offline-First Persistence:** Saves state immediately to browser `localStorage` and synchronizes cleanly with **Firebase Firestore** using automatic **Firebase Anonymous Auth** (`src/firebase.js`), ensuring zero data loss across intermittent connections.
+1. **01 · Live Shift & Portal Sync**
+   - 1-click **OPI / VRI** live call timer with fractional-cent precision and split-rate **Temporary Rate Windows** (e.g., `+15m` / `+30m` surge extensions).
+   - **Sync with Propio Portal:** Enter your Propio portal cycle balance and today's worked hours cleanly without overwriting past or today's shift math.
+   - **Always-on-Top Floating Buddy:** Pop-out Document Picture-in-Picture mini HUD (`OPI/VRI` controls, `TODAY LEFT`, and `On target` / `$X short` / `+$X over` projection).
 
-## Tech Stack
+2. **02 · Paycheck Pace Planner**
+   - Supports **14-Day** cycles, **Monthly (2 Cycles)** (`Cycle 1 + Cycle 2`), and any custom **14-day pay schedule start date**.
+   - **Calculate Daily Target (Auto-Fit):** Computes the exact `Xh Ym/day` shift length needed across your selected workdays to hit your target paycheck without manual slider guesswork.
 
-| Layer | Technologies |
-|---|---|
-| Frontend | React 19, Vite 7, React Router 7 |
-| UI & Icons | CSS3, Native SVG Visualizations, Lucide React |
-| Cloud & Auth | Firebase 12 (Cloud Firestore, Anonymous Auth) |
-| Deployment | Vercel (`vercel.json`) |
+3. **03 · What Your Paycheck Funds**
+   - Breaks your target paycheck into **Bills**, **Savings**, **Personal**, and **Rewards** bars showing real earned progress and projected unlock dates.
 
-## Getting Started
+4. **League Tab**
+   - Optional Google Sign-In + Firebase Firestore sync for multi-device backup and invite-code friend leaderboards.
 
-### 1. Clone and Install Dependencies
+5. **Hands-Free Call Detection (Microsoft Edge Auto-Sensor)**
+   - Optional `$0` Manifest V3 extension (`extension/`) that hooks WebRTC `RTCPeerConnection` and `MediaStreamTrack.readyState === 'live'` (the exact signal behind Propio's URL-bar mic/camera indicator) — resilient to portal UI changes, muting, and long silent holds.
+
+---
+
+## Local Development
 
 ```bash
-git clone https://github.com/DanieljVilema/Propio-Tracker.git
-cd Propio-Tracker
 npm install
+npm run dev
 ```
 
-### 2. Configure Firebase Environment Variables
-
-Copy `.env.example` to `.env` and fill in your Firebase Web App credentials from **Firebase Console → Project Settings → Your Apps**:
-
-```env
-VITE_FIREBASE_API_KEY=your_api_key_here
-VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
-VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-VITE_FIREBASE_APP_ID=your_app_id
-```
-
-### 3. Run Locally or Build for Production
+Build both the web app and `public/propio-edge-extension.zip`:
 
 ```bash
-npm run dev      # Start Vite development server
-npm run build    # Build production bundle
-npm run lint     # Run ESLint checks
-npm run preview  # Preview production build locally
+npm run lint
+npm run build
 ```
 
-## Project Structure
+## Environment Variables
 
-```text
-Propio-Tracker/
-├── .env.example                 # Required Firebase environment variables
-├── index.html                   # SPA HTML entry point
-├── package.json                 # Dependencies and Vite scripts
-├── vercel.json                  # Vercel SPA rewrite configuration
-├── vite.config.js               # Vite build configuration
-└── src/
-    ├── App.jsx                  # Root state machine, LocalStorage + Firestore sync, routing
-    ├── firebase.js              # Firebase initialization & anonymous auth setup
-    ├── main.jsx                 # React DOM entry point
-    ├── components/
-    │   ├── AddGoalForm.jsx      # Custom financial goal creation form
-    │   ├── CallTracker.jsx      # Live call timer & real-time earnings counter
-    │   ├── Dashboard.jsx        # Daily & pay-cycle summary overview
-    │   ├── DayLevelProgress.jsx # Daily/biweekly target progress indicators
-    │   ├── GoalList.jsx         # Active goal tracking list
-    │   ├── Leaderboard.jsx      # Optional anonymous peer leaderboard
-    │   ├── MyStats.jsx          # Personal call & earnings analytics
-    │   └── NicknameModal.jsx    # Display nickname configuration modal
-    └── utils/
-        └── dateUtils.js         # Biweekly pay-cycle and ISO date helpers
-```
+Copy `.env.example` to `.env` for optional Firebase Google Sign-In / League sync and optional Microsoft Edge Store listing URL:
+
+- `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
+- `VITE_EDGE_STORE_URL` *(optional)*: Link shown in the **Hands-Free Setup** modal once published to Microsoft Edge Add-ons.
+
+## Publishing the Edge Extension ($0)
+
+See [extension/PUBLISH_EDGE_STORE.md](extension/PUBLISH_EDGE_STORE.md) for 1-click Edge sideload instructions and Microsoft Partner Center ($0 developer registration) submission steps. Use `https://<your-deployed-domain>/privacy.html` as the Privacy Policy URL.
