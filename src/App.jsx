@@ -631,6 +631,11 @@ export default function App() {
     onAutoUpgradeType: (newType) => {
       if (isCallActive) setActiveCallType(newType);
     },
+    onAutoAdjustStart: ({ startTimeMs }) => {
+      if (isCallActive && activeCallSource === 'AUTO' && startTimeMs > 0) {
+        setActiveCallStartMs(startTimeMs);
+      }
+    },
     onAutoStop: ({ endTimeMs }) => {
       if (isCallActive && activeCallSource === 'AUTO') {
         finalizeCall(endTimeMs);

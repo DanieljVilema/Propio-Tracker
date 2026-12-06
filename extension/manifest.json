@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Interpreter Tracker — Auto Call Sensor",
   "short_name": "Call Sensor",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Hands-free OPI and VRI call detection for remote interpreters via browser WebRTC media state (resilient to portal UI updates).",
   "icons": {
     "16": "icons/icon16.png",

@@ -32,6 +32,7 @@ function aggregateState() {
   let anyCam = false;
   let anyConfirmedWebRTC = false;
   let minStartMs = 0;
+  const timerStartCandidates = [];
   let maxStopMs = 0;
   const activeSessionParts = [];
   const hosts = new Set();
@@ -39,6 +40,11 @@ function aggregateState() {
   for (const [tabId, framesMap] of tabFrames.entries()) {
     for (const [frameId, info] of framesMap.entries()) {
       if (info.host) hosts.add(info.host);
+      if (Array.isArray(info.timerStarts)) {
+        for (const ms of info.timerStarts) {
+          if (ms > 0 && now - ms < 6 * 3600 * 1000) timerStartCandidates.push(ms);
+        }
+      }
       const frameActive = Boolean(info.micActive || info.camActive);
       if (info.micActive) anyMic = true;
       if (info.camActive) anyCam = true;
@@ -66,24 +72,40 @@ function aggregateState() {
   }
   wasHardwareActive = isHardwareActive;
 
+  // Align to the portal's own on-screen call timer when one is ticking near the
+  // WebRTC connect instant (filters unrelated idle/status timers).
+  let portalTimerStartMs = 0;
+  if (isHardwareActive && activeSinceMs > 0 && timerStartCandidates.length > 0) {
+    let bestDiff = Infinity;
+    for (const ms of timerStartCandidates) {
+      const diff = Math.abs(ms - activeSinceMs);
+      if (diff <= 20000 && diff < bestDiff) {
+        bestDiff = diff;
+        portalTimerStartMs = ms;
+      }
+    }
+  }
+  const reportedStartMs = portalTimerStartMs || activeSinceMs || now;
+
   updateActionBadge(anyMic, anyCam);
 
   return {
     ok: true,
     source: 'extension',
-    version: 'Edge Ext v1.0.2',
+    version: 'Edge Ext v1.0.3',
     confirmedWebRTC: anyConfirmedWebRTC,
+    portalTimerStartMs,
     sessionKey: nextSessionKey,
     watchedTabsCount: tabFrames.size,
     watchedHosts: Array.from(hosts),
     raw: {
       mic: anyMic
-        ? [{ browser: 'msedge', active: true, startMs: activeSinceMs || now, stopMs: 0 }]
+        ? [{ browser: 'msedge', active: true, startMs: reportedStartMs, stopMs: 0 }]
         : lastStopMs > 0
           ? [{ browser: 'msedge', active: false, startMs: 0, stopMs: lastStopMs }]
           : [],
       cam: anyCam
-        ? [{ browser: 'msedge', active: true, startMs: activeSinceMs || now, stopMs: 0 }]
+        ? [{ browser: 'msedge', active: true, startMs: reportedStartMs, stopMs: 0 }]
         : lastStopMs > 0
           ? [{ browser: 'msedge', active: false, startMs: 0, stopMs: lastStopMs }]
           : [],
@@ -208,6 +230,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sessionId: Number(msg.sessionId || 0),
       startMs: Number(msg.startMs || 0),
       stopMs: Number(msg.stopMs || 0),
+      timerStarts: Array.isArray(msg.timerStarts)
+        ? msg.timerStarts.map(Number).filter((ms) => ms > 0).slice(0, 6)
+        : [],
       host: msg.host || '',
       updatedAt: Date.now(),
     });

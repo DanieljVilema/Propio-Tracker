@@ -21,16 +21,17 @@ export function useAutoCallBridge({
   onAutoStart,
   onAutoUpgradeType,
   onAutoStop,
+  onAutoAdjustStart,
 }) {
   const [bridgeConnected, setBridgeConnected] = useState(false);
   const [bridgeInfo, setBridgeInfo] = useState(null);
   const [verifyingCall, setVerifyingCall] = useState(null); // { elapsedSec, targetSec, callType, browsers }
   const [lastIgnoredNotice, setLastIgnoredNotice] = useState(null);
 
-  const callbacksRef = useRef({ onAutoStart, onAutoUpgradeType, onAutoStop });
+  const callbacksRef = useRef({ onAutoStart, onAutoUpgradeType, onAutoStop, onAutoAdjustStart });
   useEffect(() => {
-    callbacksRef.current = { onAutoStart, onAutoUpgradeType, onAutoStop };
-  }, [onAutoStart, onAutoUpgradeType, onAutoStop]);
+    callbacksRef.current = { onAutoStart, onAutoUpgradeType, onAutoStop, onAutoAdjustStart };
+  }, [onAutoStart, onAutoUpgradeType, onAutoStop, onAutoAdjustStart]);
 
   const machineRef = useRef({
     phase: 'idle', // 'idle' | 'verifying' | 'active' | 'grace'
@@ -343,6 +344,15 @@ export function useAutoCallBridge({
           clearGraceTimer();
           if (!m.sessionKey && incomingSessionKey) {
             m.sessionKey = incomingSessionKey;
+          }
+          // Snap to the portal's own on-screen call timer (exact match with portal display)
+          const portalTimerStartMs = Number(data?.portalTimerStartMs || 0);
+          if (portalTimerStartMs > 0) {
+            const drift = Math.abs(portalTimerStartMs - m.candidateStartMs);
+            if (drift > 150 && drift <= 20000) {
+              m.candidateStartMs = portalTimerStartMs;
+              callbacksRef.current.onAutoAdjustStart?.({ startTimeMs: portalTimerStartMs });
+            }
           }
           if (isCamOn && m.callType !== 'VRI') {
             m.callType = 'VRI';
