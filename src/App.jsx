@@ -990,10 +990,6 @@ export default function App() {
         : settings.biweeklyGoal ?? 600
     );
 
-  const dailyGoalDollars = Number(
-    (Math.max(1, Number(settings.shiftTargetHours || 8)) * 60 * settings.opiRate).toFixed(2)
-  );
-
   // Single source of truth for Paycheck Goal & Pace Simulator (shared with Floating Buddy)
   const payPeriodSnap = useMemo(() => {
     const mergedHistory = {
@@ -1042,6 +1038,9 @@ export default function App() {
   ]);
 
   const activePeriodEarned = payPeriodSnap.periodEarnedSoFar;
+  const activeTodayTargetHours =
+    payPeriodSnap.activeSimHours || Math.max(1, Number(settings.shiftTargetHours || 8));
+  const dailyGoalDollars = Number((activeTodayTargetHours * 60 * settings.opiRate).toFixed(2));
   const hasCustomProjection =
     activePlannedFutureDays !== null ||
     simHoursPerDay !== null ||
