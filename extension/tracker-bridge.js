@@ -69,5 +69,5 @@
 
   connectPort();
   requestSnapshot();
-  setInterval(requestSnapshot, 1500);
+  setInterval(requestSnapshot, 1000);
 })();

@@ -37,6 +37,7 @@ export function useAutoCallBridge({
     candidateStartMs: 0,
     callType: 'OPI',
     browsers: [],
+    sessionKey: '',
     graceStartedAtMs: 0,
     exactStopMs: 0,
     verifyDropMs: 0,
@@ -181,54 +182,70 @@ export function useAutoCallBridge({
       const latestStopMs =
         kernelStops.length > 0 ? Math.max(...kernelStops) : now;
 
+      const confirmedWebRTC = Boolean(data?.confirmedWebRTC);
+      const incomingSessionKey =
+        typeof data?.sessionKey === 'string' ? data.sessionKey : '';
+      const effectiveMinSec = confirmedWebRTC ? 0.35 : minCallSeconds;
+      const effectiveGraceSec = confirmedWebRTC ? 1.0 : graceSeconds;
+      const verifyDropLimitMs = confirmedWebRTC ? 300 : 1200;
+
       if (!isArmed) {
         return;
       }
+
+      const startVerificationOrPromote = (anchorMs) => {
+        m.phase = 'verifying';
+        m.candidateStartMs = anchorMs;
+        m.callType = isCamOn ? 'VRI' : 'OPI';
+        m.browsers = detectedBrowsers;
+        m.sessionKey = incomingSessionKey;
+        m.verifyDropMs = 0;
+
+        const elapsedSec = Math.max(0, (now - m.candidateStartMs) / 1000);
+        if (elapsedSec >= effectiveMinSec) {
+          clearVerifyTimer();
+          m.phase = 'active';
+          setVerifyingCall(null);
+          callbacksRef.current.onAutoStart?.({
+            startTimeMs: m.candidateStartMs,
+            callType: m.callType,
+            browsers: m.browsers,
+          });
+        } else {
+          setVerifyingCall({
+            elapsedSec,
+            targetSec: effectiveMinSec,
+            callType: m.callType,
+            browsers: m.browsers,
+          });
+          clearVerifyTimer();
+          const remainingMs = Math.max(
+            50,
+            effectiveMinSec * 1000 - (now - m.candidateStartMs)
+          );
+          verifyTimer = setTimeout(() => {
+            if (cancelled || machineRef.current.phase !== 'verifying') return;
+            if (machineRef.current.verifyDropMs === 0) {
+              machineRef.current.phase = 'active';
+              setVerifyingCall(null);
+              callbacksRef.current.onAutoStart?.({
+                startTimeMs: machineRef.current.candidateStartMs,
+                callType: machineRef.current.callType,
+                browsers: machineRef.current.browsers,
+              });
+            }
+          }, remainingMs);
+        }
+      };
 
       if (m.phase === 'idle') {
         if (isHardwareOn) {
           // If hardware was already running before arming, start from earliestStartMs if very recent (< 30s), else now
           const startAnchor =
-            now - earliestStartMs <= Math.max(minCallSeconds * 1000 + 5000, 30000)
+            now - earliestStartMs <= Math.max(effectiveMinSec * 1000 + 5000, 30000)
               ? earliestStartMs
               : now;
-          m.phase = 'verifying';
-          m.candidateStartMs = startAnchor;
-          m.callType = isCamOn ? 'VRI' : 'OPI';
-          m.browsers = detectedBrowsers;
-          m.verifyDropMs = 0;
-
-          const elapsedSec = Math.max(0, (now - m.candidateStartMs) / 1000);
-          if (elapsedSec >= minCallSeconds) {
-            m.phase = 'active';
-            setVerifyingCall(null);
-            callbacksRef.current.onAutoStart?.({
-              startTimeMs: m.candidateStartMs,
-              callType: m.callType,
-              browsers: m.browsers,
-            });
-          } else {
-            setVerifyingCall({
-              elapsedSec,
-              targetSec: minCallSeconds,
-              callType: m.callType,
-              browsers: m.browsers,
-            });
-            clearVerifyTimer();
-            const remainingMs = Math.max(250, minCallSeconds * 1000 - (now - m.candidateStartMs));
-            verifyTimer = setTimeout(() => {
-              if (cancelled || machineRef.current.phase !== 'verifying') return;
-              if (machineRef.current.verifyDropMs === 0) {
-                machineRef.current.phase = 'active';
-                setVerifyingCall(null);
-                callbacksRef.current.onAutoStart?.({
-                  startTimeMs: machineRef.current.candidateStartMs,
-                  callType: machineRef.current.callType,
-                  browsers: machineRef.current.browsers,
-                });
-              }
-            }, remainingMs);
-          }
+          startVerificationOrPromote(startAnchor);
         }
         return;
       }
@@ -242,9 +259,29 @@ export function useAutoCallBridge({
         }
 
         if (isHardwareOn) {
+          const restartedFresh =
+            m.verifyDropMs > 0 ||
+            Boolean(
+              incomingSessionKey &&
+                m.sessionKey &&
+                incomingSessionKey !== m.sessionKey
+            ) ||
+            (earliestStartMs > m.candidateStartMs + 250 &&
+              now - earliestStartMs < 15000);
+
+          if (restartedFresh) {
+            const freshAnchor =
+              now - earliestStartMs <= 15000 ? earliestStartMs : now;
+            startVerificationOrPromote(freshAnchor);
+            return;
+          }
+
+          if (!m.sessionKey && incomingSessionKey) {
+            m.sessionKey = incomingSessionKey;
+          }
           m.verifyDropMs = 0;
           const elapsedSec = Math.max(0, (now - m.candidateStartMs) / 1000);
-          if (elapsedSec >= minCallSeconds) {
+          if (elapsedSec >= effectiveMinSec) {
             clearVerifyTimer();
             m.phase = 'active';
             setVerifyingCall(null);
@@ -256,16 +293,15 @@ export function useAutoCallBridge({
           } else {
             setVerifyingCall({
               elapsedSec,
-              targetSec: minCallSeconds,
+              targetSec: effectiveMinSec,
               callType: m.callType,
               browsers: m.browsers,
             });
           }
         } else {
-          // Brief 1.5s tolerance in case browser flickers mic during handshake
           if (!m.verifyDropMs) {
             m.verifyDropMs = now;
-          } else if (now - m.verifyDropMs >= 1500) {
+          } else if (now - m.verifyDropMs >= verifyDropLimitMs) {
             clearVerifyTimer();
             const briefSec = Math.max(
               1,
@@ -273,6 +309,7 @@ export function useAutoCallBridge({
             );
             m.phase = 'idle';
             m.verifyDropMs = 0;
+            m.sessionKey = '';
             setVerifyingCall(null);
             setLastIgnoredNotice({
               seconds: briefSec,
@@ -285,7 +322,28 @@ export function useAutoCallBridge({
 
       if (m.phase === 'active') {
         if (isHardwareOn) {
+          if (
+            incomingSessionKey &&
+            m.sessionKey &&
+            incomingSessionKey !== m.sessionKey
+          ) {
+            // Back-to-back call on a different WebRTC session -> close old call cleanly, start new one
+            clearGraceTimer();
+            const prevStopMs =
+              latestStopMs >= m.candidateStartMs && latestStopMs <= now + 1000
+                ? latestStopMs
+                : now;
+            callbacksRef.current.onAutoStop?.({ endTimeMs: prevStopMs });
+            const nextAnchor =
+              now - earliestStartMs <= 15000 ? earliestStartMs : now;
+            startVerificationOrPromote(nextAnchor);
+            return;
+          }
+
           clearGraceTimer();
+          if (!m.sessionKey && incomingSessionKey) {
+            m.sessionKey = incomingSessionKey;
+          }
           if (isCamOn && m.callType !== 'VRI') {
             m.callType = 'VRI';
             callbacksRef.current.onAutoUpgradeType?.('VRI');
@@ -304,27 +362,47 @@ export function useAutoCallBridge({
               machineRef.current.exactStopMs || machineRef.current.graceStartedAtMs || Date.now();
             machineRef.current.phase = 'idle';
             machineRef.current.graceStartedAtMs = 0;
+            machineRef.current.sessionKey = '';
             callbacksRef.current.onAutoStop?.({ endTimeMs: stopMs });
-          }, Math.max(200, graceSeconds * 1000));
+          }, Math.max(200, effectiveGraceSec * 1000));
         }
         return;
       }
 
       if (m.phase === 'grace') {
         if (isHardwareOn) {
+          if (
+            incomingSessionKey &&
+            m.sessionKey &&
+            incomingSessionKey !== m.sessionKey
+          ) {
+            clearGraceTimer();
+            const stopMs = m.exactStopMs || m.graceStartedAtMs || now;
+            m.graceStartedAtMs = 0;
+            callbacksRef.current.onAutoStop?.({ endTimeMs: stopMs });
+            const nextAnchor =
+              now - earliestStartMs <= 15000 ? earliestStartMs : now;
+            startVerificationOrPromote(nextAnchor);
+            return;
+          }
+
           // Stream resumed within grace window (e.g. device switch) -> keep call alive!
           clearGraceTimer();
           m.phase = 'active';
           m.graceStartedAtMs = 0;
+          if (!m.sessionKey && incomingSessionKey) {
+            m.sessionKey = incomingSessionKey;
+          }
           if (isCamOn && m.callType !== 'VRI') {
             m.callType = 'VRI';
             callbacksRef.current.onAutoUpgradeType?.('VRI');
           }
-        } else if ((now - m.graceStartedAtMs) / 1000 >= graceSeconds) {
+        } else if ((now - m.graceStartedAtMs) / 1000 >= effectiveGraceSec) {
           clearGraceTimer();
           const stopMs = m.exactStopMs || m.graceStartedAtMs || now;
           m.phase = 'idle';
           m.graceStartedAtMs = 0;
+          m.sessionKey = '';
           callbacksRef.current.onAutoStop?.({
             endTimeMs: stopMs,
           });
@@ -345,6 +423,7 @@ export function useAutoCallBridge({
 
   const forceResetBridgeCall = () => {
     machineRef.current.phase = 'idle';
+    machineRef.current.sessionKey = '';
     machineRef.current.graceStartedAtMs = 0;
     machineRef.current.verifyDropMs = 0;
     setVerifyingCall(null);

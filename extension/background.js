@@ -2,13 +2,14 @@ const STALE_FRAME_MS = 4500;
 const CUSTOM_PORTAL_KEY = 'customPortalOrigins';
 const CUSTOM_TRACKER_KEY = 'customTrackerOrigins';
 
-// Per-tab, per-frame active media state: { [tabId]: { [frameId]: { micActive, camActive, host, updatedAt } } }
+// Per-tab, per-frame active media state: { [tabId]: { [frameId]: { micActive, camActive, confirmedWebRTC, sessionId, startMs, stopMs, host, updatedAt } } }
 const tabFrames = new Map();
 const trackerPorts = new Set();
 
 let activeSinceMs = 0;
 let lastStopMs = 0;
 let wasHardwareActive = false;
+let activeSessionKey = '';
 
 function pruneStaleFrames(now) {
   for (const [tabId, framesMap] of tabFrames.entries()) {
@@ -29,22 +30,39 @@ function aggregateState() {
 
   let anyMic = false;
   let anyCam = false;
+  let anyConfirmedWebRTC = false;
+  let minStartMs = 0;
+  let maxStopMs = 0;
+  const activeSessionParts = [];
   const hosts = new Set();
 
-  for (const framesMap of tabFrames.values()) {
-    for (const info of framesMap.values()) {
+  for (const [tabId, framesMap] of tabFrames.entries()) {
+    for (const [frameId, info] of framesMap.entries()) {
       if (info.host) hosts.add(info.host);
+      const frameActive = Boolean(info.micActive || info.camActive);
       if (info.micActive) anyMic = true;
       if (info.camActive) anyCam = true;
+      if (frameActive) {
+        if (info.confirmedWebRTC) anyConfirmedWebRTC = true;
+        activeSessionParts.push(`${tabId}:${frameId}:${info.sessionId || 0}`);
+        if (info.startMs > 0 && (minStartMs === 0 || info.startMs < minStartMs)) {
+          minStartMs = info.startMs;
+        }
+      } else if (info.stopMs > maxStopMs) {
+        maxStopMs = info.stopMs;
+      }
     }
   }
 
+  const nextSessionKey = activeSessionParts.length > 0 ? activeSessionParts.sort().join('|') : '';
   const isHardwareActive = anyMic || anyCam;
-  if (isHardwareActive && !wasHardwareActive) {
-    activeSinceMs = now;
+  if (isHardwareActive && (!wasHardwareActive || (nextSessionKey && nextSessionKey !== activeSessionKey))) {
+    activeSinceMs = minStartMs > 0 ? minStartMs : now;
+    activeSessionKey = nextSessionKey;
   } else if (!isHardwareActive && wasHardwareActive) {
-    lastStopMs = now;
+    lastStopMs = maxStopMs > 0 ? maxStopMs : now;
     activeSinceMs = 0;
+    activeSessionKey = '';
   }
   wasHardwareActive = isHardwareActive;
 
@@ -53,7 +71,9 @@ function aggregateState() {
   return {
     ok: true,
     source: 'extension',
-    version: 'Edge Ext v1.0',
+    version: 'Edge Ext v1.0.2',
+    confirmedWebRTC: anyConfirmedWebRTC,
+    sessionKey: nextSessionKey,
     watchedTabsCount: tabFrames.size,
     watchedHosts: Array.from(hosts),
     raw: {
@@ -184,6 +204,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     tabFrames.get(tabId).set(frameId, {
       micActive: Boolean(msg.micActive),
       camActive: Boolean(msg.camActive),
+      confirmedWebRTC: Boolean(msg.confirmedWebRTC),
+      sessionId: Number(msg.sessionId || 0),
+      startMs: Number(msg.startMs || 0),
+      stopMs: Number(msg.stopMs || 0),
       host: msg.host || '',
       updatedAt: Date.now(),
     });
@@ -200,6 +224,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       tabFrames.get(tabId).set(frameId, {
         micActive: false,
         camActive: false,
+        confirmedWebRTC: false,
+        sessionId: 0,
+        startMs: 0,
+        stopMs: 0,
         host: msg.host || '',
         updatedAt: Date.now(),
       });

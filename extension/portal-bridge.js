@@ -18,6 +18,10 @@
       type: 'PORTAL_MEDIA_STATE',
       micActive: Boolean(event.data.micActive),
       camActive: Boolean(event.data.camActive),
+      confirmedWebRTC: Boolean(event.data.confirmedWebRTC),
+      sessionId: Number(event.data.sessionId || 0),
+      startMs: Number(event.data.startMs || 0),
+      stopMs: Number(event.data.stopMs || 0),
       host: window.location.hostname,
       ts: Number(event.data.ts || Date.now()),
     });
