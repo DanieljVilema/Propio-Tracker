@@ -1050,11 +1050,11 @@ export default function App() {
     if (isCallActive) {
       document.title = `● ${formatDurationHMS(durationSeconds)} (+$${currentSessionEarnings.toFixed(
         2
-      )}) · Propio`;
+      )}) · Live`;
     } else if (totalEarnedToday > 0) {
-      document.title = `$${totalEarnedToday.toFixed(2)} · Propio Tracker`;
+      document.title = `$${totalEarnedToday.toFixed(2)} · Interpreter Tracker`;
     } else {
-      document.title = 'Propio Tracker';
+      document.title = 'Interpreter Tracker';
     }
   }, [isCallActive, durationSeconds, currentSessionEarnings, totalEarnedToday]);
 
@@ -1069,7 +1069,7 @@ export default function App() {
             <AudioLines size={16} />
           </div>
           <h1 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
-            Propio Tracker
+            Interpreter Tracker
           </h1>
         </div>
 
@@ -1110,7 +1110,7 @@ export default function App() {
           <button
             onClick={buddy.openBuddy}
             className={`ghost-action ${buddy.isBuddyOpen ? 'active' : ''}`}
-            title="Pop out Always-on-Top Floating Buddy over Propio"
+            title="Pop out Always-on-Top Floating Buddy over your portal"
           >
             <PictureInPicture2 size={14} />
             Buddy

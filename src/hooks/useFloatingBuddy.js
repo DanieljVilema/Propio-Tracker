@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 
 function hydratePipDocument(win) {
   const doc = win.document;
-  doc.title = 'Propio Buddy';
+  doc.title = 'Shift Buddy';
   doc.body.style.margin = '0';
   doc.body.style.background = '#0e121a';
   doc.body.style.overflow = 'hidden';

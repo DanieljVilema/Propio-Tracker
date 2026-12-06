@@ -501,7 +501,7 @@ export function InterpreterLeagueView({
         <div className="zone-title-wrap">
           <h2 className="zone-title">Interpreter Leaderboard</h2>
           <p className="zone-desc">
-            Compare live talk time and cycle earnings with invited Propio colleagues to stay motivated on shift.
+            Compare live talk time and cycle earnings with invited colleagues to stay motivated on shift.
           </p>
         </div>
       </div>

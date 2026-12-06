@@ -76,7 +76,7 @@ export function BridgeSetupModal({
                 {!isAutoArmed
                   ? '⏸️ Auto-Tracking Paused — Calls will not auto-start'
                   : isExtConnected
-                    ? `✅ Edge Auto-Sensor Connected (${bridgeInfo?.version || 'v1.0'}) — Watching Propio URL-bar mic/cam state`
+                    ? `✅ Edge Auto-Sensor Connected (${bridgeInfo?.version || 'v1.0'}) — Watching portal URL-bar mic/cam state`
                     : `✅ Windows Local Bridge Connected (${bridgeInfo?.version || 'v2.0'})`}
               </div>
               {onToggleAutoArmed && (
@@ -144,16 +144,16 @@ export function BridgeSetupModal({
             }}
           >
             <li>
-              <strong style={{ color: '#f8fafc' }}>Matches Propio&apos;s URL-bar mic/cam icon:</strong>{' '}
+              <strong style={{ color: '#f8fafc' }}>Matches your URL-bar mic/cam icon:</strong>{' '}
               Auto-starts on call connect and stops the instant the call disconnects.
             </li>
             <li>
               <strong style={{ color: '#f8fafc' }}>Safe on silent holds &amp; mute:</strong>{' '}
-              Sitting on a 15-minute silent hold or muting inside Propio never cuts your call off.
+              Sitting on a 15-minute silent hold or muting inside your portal never cuts your call off.
             </li>
             <li>
               <strong style={{ color: '#f8fafc' }}>UI-proof &amp; isolated:</strong> Never scrapes
-              Propio HTML and ignores YouTube/WhatsApp in other tabs.
+              portal HTML and ignores YouTube/WhatsApp in other tabs.
             </li>
           </ul>
 
@@ -228,7 +228,7 @@ export function BridgeSetupModal({
           >
             <ShieldCheck size={15} color="#4ade80" style={{ flexShrink: 0, marginTop: '1px' }} />
             <span>
-              Zero audio or video is ever recorded, and Propio Tracker never asks for your mic.
+              Zero audio or video is ever recorded, and Interpreter Tracker never asks for your mic.
             </span>
           </div>
         </div>

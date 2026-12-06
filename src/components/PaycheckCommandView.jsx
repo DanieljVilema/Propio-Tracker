@@ -235,7 +235,7 @@ export function PaycheckCommandView({
     <form onSubmit={saveSyncPortal} className="sync-portal-box">
       <div className="flex-between" style={{ marginBottom: '0.75rem', gap: '0.5rem' }}>
         <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}>
-          Sync with Propio Portal
+          Sync Portal Balance
         </span>
         <button
           type="button"
@@ -254,7 +254,7 @@ export function PaycheckCommandView({
             htmlFor="sync-cycle-total"
             style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}
           >
-            1. Cycle total shown on Propio ($)
+            1. Cycle total shown on portal ($)
           </label>
           <input
             id="sync-cycle-total"
@@ -421,7 +421,7 @@ export function PaycheckCommandView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `propio-calls-${todayISO}.csv`;
+    a.download = `shift-calls-${todayISO}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -446,7 +446,7 @@ export function PaycheckCommandView({
           <div className="zone-title-wrap">
             <h2 className="zone-title">Live Shift</h2>
             <p className="zone-desc">
-              Track active calls in real time, schedule temporary boosted rate windows, or sync your Propio portal balance.
+              Track active calls in real time, schedule temporary boosted rate windows, or sync your portal balance.
             </p>
           </div>
         </div>
@@ -529,7 +529,7 @@ export function PaycheckCommandView({
                         onClick={openRateWindowEditor}
                         className={`ghost-action ${showRateWindowForm ? 'active' : ''}`}
                         style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                        title="Schedule a temporary boosted rate window (e.g. from a Propio email)"
+                        title="Schedule a temporary boosted rate window (e.g. from a shift email)"
                       >
                         <Timer size={12} /> ${settings.opiRate}/m · Rate window
                       </button>
@@ -540,7 +540,7 @@ export function PaycheckCommandView({
                       onClick={() => openSyncPanel('card1')}
                       className={`ghost-action ${syncPanelLocation === 'card1' ? 'active' : ''}`}
                       style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                      title="Match your Propio Portal balance and split Today vs Prior days"
+                      title="Match your portal balance and split Today vs Prior days"
                     >
                       <RefreshCw size={12} /> Sync Portal
                     </button>
@@ -837,7 +837,7 @@ export function PaycheckCommandView({
                 type="button"
                 onClick={openScheduleEditor}
                 className={`cycle-date-btn ${showScheduleEditor ? 'active' : ''}`}
-                title="Adjust your 14-day Propio pay cycle start date"
+                title="Adjust your 14-day pay cycle start date"
               >
                 <Calendar size={12} />
                 <span>{snap.periodLabel}</span>
@@ -900,7 +900,7 @@ export function PaycheckCommandView({
                 </button>
               </div>
               <p style={{ margin: '0 0 0.75rem', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                Pick the start date of your current 14-day Propio pay cycle. Both <strong>14-Day</strong> and <strong>2-Cycle Monthly</strong> views roll forward automatically from this date.
+                Pick the start date of your current 14-day pay cycle. Both <strong>14-Day</strong> and <strong>2-Cycle Monthly</strong> views roll forward automatically from this date.
               </p>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                 <label htmlFor="cycle-start-date" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
@@ -956,7 +956,7 @@ export function PaycheckCommandView({
                 type="button"
                 onClick={() => openSyncPanel('card2')}
                 className="cycle-earned-btn"
-                title="Click to sync your Propio Portal balance and today's hours"
+                title="Click to sync your portal balance and today's hours"
               >
                 <FintechMoney amount={snap.periodEarnedSoFar} size="2.35rem" />
                 <Pencil size={12} style={{ color: 'var(--text-muted)', marginLeft: '2px' }} />

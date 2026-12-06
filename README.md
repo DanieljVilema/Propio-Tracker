@@ -1,4 +1,4 @@
-# Propio Tracker
+# Interpreter Tracker
 
 A real-time shift tracker, paycheck pace simulator, and goal runway dashboard built for OPI/VRI medical and remote interpreters.
 
@@ -6,7 +6,7 @@ A real-time shift tracker, paycheck pace simulator, and goal runway dashboard bu
 
 1. **01 · Live Shift & Portal Sync**
    - 1-click **OPI / VRI** live call timer with fractional-cent precision and split-rate **Temporary Rate Windows** (e.g., `+15m` / `+30m` surge extensions).
-   - **Sync with Propio Portal:** Enter your Propio portal cycle balance and today's worked hours cleanly without overwriting past or today's shift math.
+   - **Sync Portal Balance:** Enter your interpreter portal cycle balance and today's worked hours cleanly without overwriting past or today's shift math.
    - **Always-on-Top Floating Buddy:** Pop-out Document Picture-in-Picture mini HUD (`OPI/VRI` controls, `TODAY LEFT`, and `On target` / `$X short` / `+$X over` projection).
 
 2. **02 · Paycheck Pace Planner**
@@ -20,7 +20,7 @@ A real-time shift tracker, paycheck pace simulator, and goal runway dashboard bu
    - Optional Google Sign-In + Firebase Firestore sync for multi-device backup and invite-code friend leaderboards.
 
 5. **Hands-Free Call Detection (Microsoft Edge Auto-Sensor)**
-   - Optional `$0` Manifest V3 extension (`extension/`) that hooks WebRTC `RTCPeerConnection` and `MediaStreamTrack.readyState === 'live'` (the exact signal behind Propio's URL-bar mic/camera indicator) — resilient to portal UI changes, muting, and long silent holds.
+   - Optional `$0` Manifest V3 extension (`extension/`) that hooks WebRTC `RTCPeerConnection` and `MediaStreamTrack.readyState === 'live'` (matching your browser's URL-bar mic/camera indicator) — resilient to portal UI changes, muting, and long silent holds.
 
 ---
 

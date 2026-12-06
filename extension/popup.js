@@ -32,13 +32,13 @@ async function refreshPopup() {
       statusText.textContent = `Ready · ${snap.watchedTabsCount} portal tab open`;
       statusSub.textContent = 'Auto-starts timer the instant a call connects.';
     } else {
-      statusText.textContent = 'Idle · Waiting for Propio tab';
-      statusSub.textContent = 'Open your Propio portal and Tracker in any tabs.';
+      statusText.textContent = 'Idle · Waiting for portal tab';
+      statusSub.textContent = 'Open your interpreter portal and Shift Tracker in any tabs.';
     }
 
     const customPortals = snap?.customOrigins?.portals || [];
     const customHosts = customPortals.map((o) => o.replace(/\/\*$/, '').replace(/^https?:\/\//, ''));
-    domainsList.textContent = ['propio-ls.com', 'propio.com', ...customHosts].join(', ');
+    domainsList.textContent = ['Built-in interpreter portals', ...customHosts].join(', ');
   } catch {
     statusText.textContent = 'Sensor background ready';
   }

@@ -186,7 +186,7 @@ export function SettingsModal({
 
           <div>
             <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
-              Today&apos;s Propio Portal Total ($)
+              Today&apos;s Portal Balance ($)
             </label>
             <input
               type="number"
