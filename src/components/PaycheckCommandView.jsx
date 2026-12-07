@@ -180,6 +180,7 @@ export function PaycheckCommandView({
 
   const [showCallsDrawer, setShowCallsDrawer] = useState(false);
   const [showScheduleEditor, setShowScheduleEditor] = useState(false);
+  const [showPacePlanner, setShowPacePlanner] = useState(false);
   const [cycleStartDraft, setCycleStartDraft] = useState('');
   const [setupDismissed, setSetupDismissed] = useState(
     () => localStorage.getItem('propio_setup_guide_dismissed_v1') === 'true'
@@ -1440,8 +1441,64 @@ export function PaycheckCommandView({
             </div>
           </div>
 
-          {/* CLEAN ZERO-TILE PACE PLANNER CONTROLS */}
-          <div className="pace-box">
+          {/* Compact Plan Summary Bar + Collapsible Pace Simulator */}
+          <div
+            className="flex-between"
+            style={{
+              paddingTop: '0.85rem',
+              borderTop: '1px solid var(--border-subtle)',
+              gap: '0.65rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              <span>
+                Plan:{' '}
+                <strong className="font-mono" style={{ color: isAutoFitGoal ? '#4ade80' : '#f8fafc' }}>
+                  {snap.activeSimHoursLabel}/day
+                </strong>
+                {' · '}
+                <strong className="font-mono" style={{ color: '#f8fafc' }}>
+                  {snap.activePlannedDays}
+                </strong>{' '}
+                future {snap.activePlannedDays === 1 ? 'workday' : 'workdays'}
+                {!includeRestOfToday ? ' · today off' : ''}
+              </span>
+              {isAutoFitGoal && !snap.isAutoFitCapped && (
+                <span className="goal-badge funded">Auto-Fit</span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              {!snap.goalHit.alreadyHit &&
+                !snap.goalHit.reached &&
+                !isAutoFitGoal &&
+                snap.canReachGoalCapacity &&
+                snap.exactHoursPerDayToHitGoal > 0 && (
+                  <button
+                    type="button"
+                    onClick={onEnableAutoFit}
+                    className="inline-action-btn emerald"
+                    title="Automatically set daily hours needed to hit your paycheck goal"
+                  >
+                    <Zap size={12} /> Auto-Fit ({snap.hoursPerDayLabel}/day)
+                  </button>
+                )}
+
+              <button
+                type="button"
+                onClick={() => setShowPacePlanner((v) => !v)}
+                className={`ghost-action ${showPacePlanner ? 'active' : ''}`}
+                style={{ fontSize: '0.76rem', padding: '0.32rem 0.68rem' }}
+              >
+                {showPacePlanner ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                {showPacePlanner ? 'Hide Pace' : 'Adjust Pace'}
+              </button>
+            </div>
+          </div>
+
+          {showPacePlanner && (
+            <div className="pace-box" style={{ marginTop: '0.85rem' }}>
             <div className="pace-grid">
               {/* Control 1: Hours per Workday */}
               <div>
@@ -1588,6 +1645,7 @@ export function PaycheckCommandView({
               </div>
             </div>
           </div>
+          )}
         </section>
       </div>
 
