@@ -2,9 +2,9 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   AudioLines,
   Settings,
-  LogIn,
-  LogOut,
+  Cloud,
   CloudCheck,
+  ChevronDown,
   RefreshCw,
   CheckCircle2,
   X,
@@ -18,11 +18,16 @@ import {
   ensureUserProfile,
   syncDaySummary,
   syncUserPreferences,
+  updateUserAlias,
+  updateBackupFrequency,
+  saveFullCloudBackup,
+  fetchFullCloudBackup,
 } from './services/cloudService';
 import { useAutoCallBridge } from './hooks/useAutoCallBridge';
 import { PaycheckCommandView } from './components/PaycheckCommandView';
 import { BridgeSetupModal } from './components/BridgeSetupModal';
 import { SettingsModal } from './components/SettingsModal';
+import { AccountProfileModal } from './components/AccountProfileModal';
 import { FloatingBuddyRenderer } from './components/FloatingBuddyPiP';
 import { useFloatingBuddy } from './hooks/useFloatingBuddy';
 import {
@@ -191,12 +196,25 @@ export default function App() {
   const [showBridgeModal, setShowBridgeModal] = useState(false);
   const [showPortalRefreshPrompt, setShowPortalRefreshPrompt] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
 
-  // --- Google Auth & Cloud Sync ---
+  // --- Google Auth & Cloud Backup ---
   const [user, setUser] = useState(null);
   const [myFriendCode, setMyFriendCode] = useState('');
+  const [userAlias, setUserAlias] = useState('');
+  const [backupFrequency, setBackupFrequency] = useState(
+    () => localStorage.getItem('propio_backup_freq_v2') || 'realtime'
+  );
+  const [lastBackupAtMs, setLastBackupAtMs] = useState(() => {
+    const raw = parseInt(localStorage.getItem('propio_last_backup_ms_v2') || '0', 10);
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  });
+  const [cloudBackupMeta, setCloudBackupMeta] = useState(null);
+  const [isBackingUp, setIsBackingUp] = useState(false);
   const [authBannerError, setAuthBannerError] = useState(null);
+  const [restoreBanner, setRestoreBanner] = useState(null);
   const [cloudSyncedPulse, setCloudSyncedPulse] = useState(false);
+  const cloudHydratedRef = useRef(false);
 
   // --- Interactive Pace Simulator & Prior Cycle Balance State ---
   const [cyclePriorAdjMap, setCyclePriorAdjMap] = useState(() =>
@@ -252,24 +270,123 @@ export default function App() {
     [isRateWindowLive, rateWindow, getBaseRate]
   );
 
-  // Subscribe to Google Auth
+  const extractBackupMeta = useCallback((snap) => {
+    if (!snap || typeof snap !== 'object' || !snap.savedAtMs) return null;
+    const daysObj = snap.localDailyHistory || {};
+    const daysCount = Object.values(daysObj).filter(
+      (d) => (Number(d?.seconds) || 0) > 0 || (Number(d?.earnings) || 0) > 0
+    ).length;
+    const goalsCount = Array.isArray(snap.goals) ? snap.goals.length : 0;
+    return {
+      savedAtMs: snap.savedAtMs,
+      daysCount,
+      goalsCount,
+    };
+  }, []);
+
+  const applyBackupPayload = useCallback(
+    (snap) => {
+      if (!snap || typeof snap !== 'object') return false;
+      const looksValid =
+        snap.settings ||
+        Array.isArray(snap.goals) ||
+        snap.localDailyHistory ||
+        snap.callHistoryByDate;
+      if (!looksValid) return false;
+
+      if (snap.settings && typeof snap.settings === 'object') {
+        setSettings((prev) => ({ ...prev, ...snap.settings }));
+      }
+      if (Array.isArray(snap.goals)) {
+        setGoals(snap.goals);
+      }
+      if (snap.localDailyHistory && typeof snap.localDailyHistory === 'object') {
+        setLocalDailyHistory(snap.localDailyHistory);
+      }
+      if (snap.callHistoryByDate && typeof snap.callHistoryByDate === 'object') {
+        setCallHistoryByDate(snap.callHistoryByDate);
+      }
+      if (snap.cyclePriorAdjMap && typeof snap.cyclePriorAdjMap === 'object') {
+        setCyclePriorAdjMap(snap.cyclePriorAdjMap);
+      }
+      if (snap.plannedDaysByMode && typeof snap.plannedDaysByMode === 'object') {
+        setPlannedDaysByMode({
+          biweekly: snap.plannedDaysByMode.biweekly ?? null,
+          monthly: snap.plannedDaysByMode.monthly ?? null,
+        });
+      }
+      if (snap.activeDateISO === todayISO) {
+        if (Array.isArray(snap.callsToday)) {
+          setCallsToday(snap.callsToday);
+        } else if (Array.isArray(snap.callHistoryByDate?.[todayISO])) {
+          setCallsToday(snap.callHistoryByDate[todayISO]);
+        }
+        if (typeof snap.manualAdjustment === 'number') {
+          setManualAdjustment(snap.manualAdjustment);
+        }
+        if (typeof snap.manualSecondsAdj === 'number') {
+          setManualSecondsAdj(snap.manualSecondsAdj);
+        }
+      }
+      return true;
+    },
+    [todayISO]
+  );
+
+  // Subscribe to Google Auth (safe: never double-counts old days over local PC data)
   useEffect(() => {
     const unsub = subscribeToGoogleUser(async (googleUser) => {
+      cloudHydratedRef.current = false;
       setUser(googleUser);
       if (googleUser) {
         try {
-          const legacyNick = localStorage.getItem('propio_nickname') || '';
-          const profile = await ensureUserProfile(googleUser, legacyNick);
+          const profile = await ensureUserProfile(googleUser);
           if (profile?.friendCode) setMyFriendCode(profile.friendCode);
-          if (profile?.goals?.length && goals.length === 0) setGoals(profile.goals);
-          if (profile?.statsDaily) {
-            setLocalDailyHistory((prev) => ({ ...profile.statsDaily, ...prev }));
+          setUserAlias(
+            profile?.customName ||
+              profile?.displayName ||
+              googleUser.displayName ||
+              (googleUser.email ? googleUser.email.split('@')[0] : 'Interpreter')
+          );
+          if (profile?.backupFrequency) {
+            setBackupFrequency(profile.backupFrequency);
+            localStorage.setItem('propio_backup_freq_v2', profile.backupFrequency);
+          }
+          if (profile?.lastBackupAtMs) {
+            setLastBackupAtMs(profile.lastBackupAtMs);
+            localStorage.setItem('propio_last_backup_ms_v2', String(profile.lastBackupAtMs));
+          }
+          setCloudBackupMeta(extractBackupMeta(profile?.backupSnapshot));
+
+          // Auto-restore ONLY if this browser/PC is completely fresh & empty
+          const storedCalls = loadJson('propio_today_calls_v2', []);
+          const storedGoals = loadJson('propio_goals', []);
+          const storedPrior = loadJson('propio_cycle_prior_adj_v2', {});
+          const storedDaily = loadJson('propio_local_daily_v2', {});
+          const hasLocalWork = Object.values(storedDaily).some(
+            (d) => (Number(d?.seconds) || 0) > 0 || (Number(d?.earnings) || 0) > 0
+          );
+          const isBrandNewBrowser =
+            storedCalls.length === 0 &&
+            storedGoals.length === 0 &&
+            Object.keys(storedPrior).length === 0 &&
+            !hasLocalWork;
+
+          if (isBrandNewBrowser && profile?.backupSnapshot) {
+            const restored = applyBackupPayload(profile.backupSnapshot);
+            if (restored) {
+              setRestoreBanner('Welcome back! Your cloud backup was restored automatically.');
+            }
           }
         } catch (err) {
           console.error('Error initializing cloud profile:', err);
+        } finally {
+          cloudHydratedRef.current = true;
         }
       } else {
         setMyFriendCode('');
+        setUserAlias('');
+        setCloudBackupMeta(null);
       }
     });
     return () => unsub();
@@ -365,22 +482,118 @@ export default function App() {
     rateWindow,
   ]);
 
-  // Automatic cloud sync whenever completed totals change
+  const runFullCloudBackup = useCallback(async () => {
+    if (!user) return false;
+    setIsBackingUp(true);
+    try {
+      const mergedDaily = {
+        ...(localDailyHistory || {}),
+        [todayISO]: {
+          earnings: completedStatsToday.earnings,
+          seconds: completedStatsToday.seconds,
+          opiSeconds: completedStatsToday.opiSeconds,
+          vriSeconds: completedStatsToday.vriSeconds,
+          callsCount: completedStatsToday.callsCount,
+        },
+      };
+      const payload = await saveFullCloudBackup(user, {
+        settings,
+        goals,
+        localDailyHistory: mergedDaily,
+        callHistoryByDate,
+        cyclePriorAdjMap,
+        plannedDaysByMode,
+        manualAdjustment,
+        manualSecondsAdj,
+        activeDateISO: todayISO,
+        callsToday,
+      });
+      await syncDaySummary(user, myFriendCode, todayISO, completedStatsToday);
+      if (payload?.savedAtMs) {
+        setLastBackupAtMs(payload.savedAtMs);
+        localStorage.setItem('propio_last_backup_ms_v2', String(payload.savedAtMs));
+        setCloudBackupMeta(extractBackupMeta(payload));
+      }
+      setCloudSyncedPulse(true);
+      setTimeout(() => setCloudSyncedPulse(false), 2000);
+      return true;
+    } catch (err) {
+      console.error('Cloud backup error:', err);
+      return false;
+    } finally {
+      setIsBackingUp(false);
+    }
+  }, [
+    user,
+    localDailyHistory,
+    todayISO,
+    completedStatsToday,
+    settings,
+    goals,
+    callHistoryByDate,
+    cyclePriorAdjMap,
+    plannedDaysByMode,
+    manualAdjustment,
+    manualSecondsAdj,
+    callsToday,
+    myFriendCode,
+    extractBackupMeta,
+  ]);
+
+  const runFullCloudBackupRef = useRef(runFullCloudBackup);
+  useEffect(() => {
+    runFullCloudBackupRef.current = runFullCloudBackup;
+  }, [runFullCloudBackup]);
+
+  // WhatsApp-style automatic cloud backup schedule (Instant / Daily / Weekly / Manual)
   const syncTimeoutRef = useRef(null);
   useEffect(() => {
-    if (!user) return;
+    if (!user || !cloudHydratedRef.current) return;
+    if (backupFrequency === 'manual') return;
+
+    const intervalMs =
+      backupFrequency === 'daily'
+        ? 24 * 60 * 60 * 1000
+        : backupFrequency === 'weekly'
+          ? 7 * 24 * 60 * 60 * 1000
+          : 0;
+
+    if (intervalMs > 0 && lastBackupAtMs && Date.now() - lastBackupAtMs < intervalMs) {
+      return;
+    }
+
     if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
-    syncTimeoutRef.current = setTimeout(async () => {
-      try {
-        await syncDaySummary(user, myFriendCode, todayISO, completedStatsToday);
-        setCloudSyncedPulse(true);
-        setTimeout(() => setCloudSyncedPulse(false), 2000);
-      } catch (err) {
-        console.error('Auto cloud sync error:', err);
-      }
-    }, 600);
+    syncTimeoutRef.current = setTimeout(() => {
+      runFullCloudBackupRef.current();
+    }, 1200);
     return () => clearTimeout(syncTimeoutRef.current);
-  }, [user, myFriendCode, todayISO, completedStatsToday]);
+  }, [
+    user,
+    backupFrequency,
+    lastBackupAtMs,
+    todayISO,
+    completedStatsToday,
+    callsToday,
+    goals,
+    settings,
+    cyclePriorAdjMap,
+    plannedDaysByMode,
+  ]);
+
+  // Periodic timer check for Daily / Weekly backup schedules while tab remains open
+  useEffect(() => {
+    if (!user || (backupFrequency !== 'daily' && backupFrequency !== 'weekly')) return undefined;
+    const intervalMs =
+      backupFrequency === 'daily' ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+    const id = setInterval(() => {
+      if (!cloudHydratedRef.current) return;
+      const storedMs = parseInt(localStorage.getItem('propio_last_backup_ms_v2') || '0', 10) || 0;
+      if (!storedMs || Date.now() - storedMs >= intervalMs) {
+        runFullCloudBackupRef.current();
+      }
+    }, 15 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [user, backupFrequency]);
 
   // Local midnight rollover
   useEffect(() => {
@@ -807,6 +1020,77 @@ export default function App() {
     if (error) setAuthBannerError(error);
   };
 
+  const handleSignOut = async () => {
+    cloudHydratedRef.current = false;
+    await logOutUser();
+  };
+
+  const handleSaveAlias = async (rawAlias) => {
+    if (!user) return;
+    const saved = await updateUserAlias(user, myFriendCode, rawAlias);
+    if (saved) setUserAlias(saved);
+  };
+
+  const handleChangeBackupFrequency = async (freq) => {
+    setBackupFrequency(freq);
+    localStorage.setItem('propio_backup_freq_v2', freq);
+    if (user) {
+      try {
+        await updateBackupFrequency(user, freq);
+      } catch (err) {
+        console.error('Could not save backup frequency:', err);
+      }
+    }
+  };
+
+  const handleRestoreFromCloud = async () => {
+    if (!user) return false;
+    const snap = await fetchFullCloudBackup(user);
+    if (!snap) return false;
+    const ok = applyBackupPayload(snap);
+    if (ok) {
+      setCloudBackupMeta(extractBackupMeta(snap));
+    }
+    return ok;
+  };
+
+  const handleDownloadLocalBackup = () => {
+    const payload = {
+      version: 2,
+      savedAtMs: Date.now(),
+      settings,
+      goals,
+      localDailyHistory: {
+        ...(localDailyHistory || {}),
+        [todayISO]: {
+          earnings: completedStatsToday.earnings,
+          seconds: completedStatsToday.seconds,
+          opiSeconds: completedStatsToday.opiSeconds,
+          vriSeconds: completedStatsToday.vriSeconds,
+          callsCount: completedStatsToday.callsCount,
+        },
+      },
+      callHistoryByDate,
+      cyclePriorAdjMap,
+      plannedDaysByMode,
+      manualAdjustment,
+      manualSecondsAdj,
+      activeDateISO: todayISO,
+      callsToday,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `interpreter-tracker-backup-${todayISO}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportLocalBackup = (parsed) => {
+    return applyBackupPayload(parsed);
+  };
+
   const totalEarnedToday = completedStatsToday.earnings + currentSessionEarnings;
   const totalSecondsToday = completedStatsToday.seconds + durationSeconds;
 
@@ -885,6 +1169,31 @@ export default function App() {
     !includeRestOfToday ||
     isAutoFitGoal;
 
+  const accountStats = useMemo(() => {
+    const merged = {
+      ...(localDailyHistory || {}),
+      [todayISO]: {
+        earnings: totalEarnedToday,
+        seconds: totalSecondsToday,
+        callsCount: callsToday.length,
+      },
+    };
+    let daysWorked = 0;
+    let totalSeconds = 0;
+    let totalEarnings = 0;
+    let totalCalls = 0;
+    Object.values(merged).forEach((d) => {
+      const sec = Number(d?.seconds) || 0;
+      const earn = Number(d?.earnings) || 0;
+      const cnt = Number(d?.callsCount) || 0;
+      if (sec > 0 || earn > 0) daysWorked += 1;
+      totalSeconds += sec;
+      totalEarnings += earn;
+      totalCalls += cnt;
+    });
+    return { daysWorked, totalSeconds, totalEarnings, totalCalls };
+  }, [localDailyHistory, todayISO, totalEarnedToday, totalSecondsToday, callsToday.length]);
+
   useEffect(() => {
     document.title = 'Interpreter Tracker';
   }, []);
@@ -926,10 +1235,11 @@ export default function App() {
 
           {user ? (
             <button
-              onClick={logOutUser}
+              type="button"
+              onClick={() => setShowAccountModal(true)}
               className="ghost-action"
-              style={{ padding: '0.28rem 0.45rem' }}
-              title={`Signed in as ${user.email || user.displayName} — Click to sign out`}
+              style={{ padding: '0.28rem 0.55rem 0.28rem 0.32rem', gap: '0.42rem' }}
+              title={`Profile & Cloud Backup (${user.email || userAlias})`}
             >
               <div
                 className="avatar-circle"
@@ -938,22 +1248,68 @@ export default function App() {
                 {user.photoURL ? (
                   <img src={user.photoURL} alt="" referrerPolicy="no-referrer" />
                 ) : (
-                  (user.displayName || 'U')[0]
+                  (userAlias || user.displayName || 'U')[0].toUpperCase()
                 )}
               </div>
-              {cloudSyncedPulse ? <CloudCheck size={13} color="#4ade80" /> : <LogOut size={13} />}
+              <span
+                style={{
+                  maxWidth: '92px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  fontSize: '0.76rem',
+                }}
+              >
+                {userAlias || user.displayName?.split(' ')[0] || 'Account'}
+              </span>
+              <CloudCheck
+                size={13}
+                color={cloudSyncedPulse || lastBackupAtMs ? '#4ade80' : '#94a3b8'}
+              />
+              <ChevronDown size={12} color="#94a3b8" />
             </button>
           ) : (
             <button
-              onClick={handleGoogleSignIn}
+              type="button"
+              onClick={() => setShowAccountModal(true)}
               className="ghost-action"
               style={{ color: 'var(--text-primary)' }}
+              title="Back up your history and goals to Google Cloud"
             >
-              <LogIn size={14} /> Sign in
+              <Cloud size={14} color="#38bdf8" /> Cloud Backup
             </button>
           )}
         </div>
       </header>
+
+      {restoreBanner && (
+        <div
+          style={{
+            padding: '0.7rem 0.95rem',
+            borderRadius: '10px',
+            background: 'rgba(34, 197, 94, 0.12)',
+            border: '1px solid rgba(34, 197, 94, 0.35)',
+            color: '#86efac',
+            fontSize: '0.82rem',
+            marginBottom: '1rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <CheckCircle2 size={15} /> {restoreBanner}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRestoreBanner(null)}
+            style={{ background: 'none', border: 'none', color: '#86efac', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {authBannerError && (
         <div
@@ -1122,6 +1478,28 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onResetToday={handleResetToday}
           onClose={() => setShowSettingsModal(false)}
+        />
+      )}
+
+      {showAccountModal && (
+        <AccountProfileModal
+          user={user}
+          alias={userAlias}
+          stats={accountStats}
+          backupFrequency={backupFrequency}
+          lastBackupAtMs={lastBackupAtMs}
+          cloudBackupMeta={cloudBackupMeta}
+          isBackingUp={isBackingUp}
+          authError={authBannerError}
+          onSignInGoogle={handleGoogleSignIn}
+          onSignOut={handleSignOut}
+          onSaveAlias={handleSaveAlias}
+          onChangeBackupFrequency={handleChangeBackupFrequency}
+          onBackupNow={runFullCloudBackup}
+          onRestoreFromCloud={handleRestoreFromCloud}
+          onDownloadLocalBackup={handleDownloadLocalBackup}
+          onImportLocalBackup={handleImportLocalBackup}
+          onClose={() => setShowAccountModal(false)}
         />
       )}
 

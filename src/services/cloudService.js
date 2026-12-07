@@ -28,10 +28,11 @@ function generateCodeFromUid(uid) {
 }
 
 /**
- * Ensures the signed-in Google user has a profile doc, a unique Friend Code,
- * and optionally imports any legacy nickname dailyLogs once.
+ * Ensures the signed-in Google user has a profile doc and returns their
+ * saved alias, backup preferences, and latest cloud backup snapshot (if any).
+ * Does NOT auto-import legacy nickname logs (prevents double-counting earnings).
  */
-export async function ensureUserProfile(user, legacyNickname = '') {
+export async function ensureUserProfile(user) {
   if (!isFirebaseConfigured || !user) return null;
 
   const userRef = doc(db, 'users', user.uid);
@@ -59,7 +60,7 @@ export async function ensureUserProfile(user, legacyNickname = '') {
 
   await setDoc(userRef, profilePayload, { merge: true });
 
-  // Index friend code -> user for 1-read lookup
+  // Index friend code -> user for 1-read lookup (future League compatibility)
   await setDoc(
     doc(db, 'friendCodes', friendCode),
     {
@@ -72,76 +73,135 @@ export async function ensureUserProfile(user, legacyNickname = '') {
     { merge: true }
   );
 
-  // Ensure userStats doc exists
+  // Ensure userStats doc exists without importing legacy logs
   const statsRef = doc(db, 'userStats', user.uid);
-  const statsSnap = await getDoc(statsRef);
-  let statsData = statsSnap.exists() ? statsSnap.data() : { daily: {} };
+  await setDoc(
+    statsRef,
+    {
+      uid: user.uid,
+      displayName,
+      photoURL: user.photoURL || '',
+      friendCode,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
 
-  // One-time import of legacy nickname logs if user had data in previous app version
-  const migratedFlagKey = `propio_migrated_${user.uid}`;
-  if (legacyNickname && !localStorage.getItem(migratedFlagKey)) {
-    try {
-      const legacyQ = query(
-        collection(db, 'dailyLogs'),
-        where('nickname', '==', legacyNickname.toLowerCase())
-      );
-      const legacySnap = await getDocs(legacyQ);
-      if (!legacySnap.empty) {
-        const importedDaily = {};
-        legacySnap.docs.forEach((d) => {
-          const item = d.data();
-          if (item.date && !statsData?.daily?.[item.date]) {
-            const secs = Math.round((item.autoMinutes || 0) * 60);
-            importedDaily[item.date] = {
-              earnings: Number(item.totalEarnings || 0),
-              seconds: secs,
-              opiSeconds: secs,
-              vriSeconds: 0,
-              callsCount: secs > 0 ? 1 : 0,
-              updatedAtMs: Date.now(),
-            };
-          }
-        });
-        if (Object.keys(importedDaily).length > 0) {
-          await setDoc(
-            statsRef,
-            {
-              uid: user.uid,
-              displayName,
-              photoURL: user.photoURL || '',
-              friendCode,
-              daily: importedDaily,
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          );
-          const refreshed = await getDoc(statsRef);
-          if (refreshed.exists()) statsData = refreshed.data();
-        }
-      }
-      localStorage.setItem(migratedFlagKey, '1');
-    } catch (err) {
-      console.warn('Legacy migration skipped:', err);
-    }
-  } else {
+  return {
+    ...existing,
+    ...profilePayload,
+    customName: existing?.customName || '',
+    backupFrequency: existing?.backupFrequency || 'realtime',
+    lastBackupAtMs: existing?.lastBackupAtMs || existing?.backupSnapshot?.savedAtMs || null,
+    backupSnapshot: existing?.backupSnapshot || null,
+  };
+}
+
+/**
+ * Updates the user's editable alias / display name across profile & stats docs.
+ */
+export async function updateUserAlias(user, friendCode, rawAlias) {
+  if (!isFirebaseConfigured || !user) return null;
+  const trimmed = String(rawAlias || '').trim().slice(0, 32);
+  const effectiveName =
+    trimmed || user.displayName || (user.email ? user.email.split('@')[0] : 'Interpreter');
+
+  await setDoc(
+    doc(db, 'users', user.uid),
+    {
+      customName: trimmed,
+      displayName: effectiveName,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  await setDoc(
+    doc(db, 'userStats', user.uid),
+    {
+      displayName: effectiveName,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  if (friendCode) {
     await setDoc(
-      statsRef,
+      doc(db, 'friendCodes', friendCode),
       {
-        uid: user.uid,
-        displayName,
-        photoURL: user.photoURL || '',
-        friendCode,
+        displayName: effectiveName,
         updatedAt: serverTimestamp(),
       },
       { merge: true }
     );
   }
 
-  return {
-    ...existing,
-    ...profilePayload,
-    statsDaily: statsData?.daily || {},
+  return effectiveName;
+}
+
+/**
+ * Saves the user's chosen WhatsApp-style cloud backup cadence.
+ */
+export async function updateBackupFrequency(user, frequency) {
+  if (!isFirebaseConfigured || !user) return;
+  const allowed = ['realtime', 'daily', 'weekly', 'manual'];
+  const safeFreq = allowed.includes(frequency) ? frequency : 'realtime';
+  await setDoc(
+    doc(db, 'users', user.uid),
+    {
+      backupFrequency: safeFreq,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
+/**
+ * Saves a complete, portable backup snapshot to users/{uid} (settings, goals,
+ * daily history, 30-day call archive, cycle prior balance adjustments, and pace plan).
+ */
+export async function saveFullCloudBackup(user, snapshot) {
+  if (!isFirebaseConfigured || !user || !snapshot) return null;
+  const savedAtMs = Date.now();
+  const payload = {
+    version: 2,
+    savedAtMs,
+    settings: snapshot.settings || {},
+    goals: Array.isArray(snapshot.goals) ? snapshot.goals : [],
+    localDailyHistory: snapshot.localDailyHistory || {},
+    callHistoryByDate: snapshot.callHistoryByDate || {},
+    cyclePriorAdjMap: snapshot.cyclePriorAdjMap || {},
+    plannedDaysByMode: snapshot.plannedDaysByMode || { biweekly: null, monthly: null },
+    manualAdjustment: Number(snapshot.manualAdjustment || 0),
+    manualSecondsAdj: Number(snapshot.manualSecondsAdj || 0),
+    activeDateISO: snapshot.activeDateISO || '',
+    callsToday: Array.isArray(snapshot.callsToday) ? snapshot.callsToday : [],
   };
+
+  await setDoc(
+    doc(db, 'users', user.uid),
+    {
+      goals: payload.goals,
+      settings: payload.settings,
+      backupSnapshot: payload,
+      lastBackupAtMs: savedAtMs,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  return payload;
+}
+
+/**
+ * Fetches the latest full cloud backup snapshot from users/{uid}.
+ */
+export async function fetchFullCloudBackup(user) {
+  if (!isFirebaseConfigured || !user) return null;
+  const snap = await getDoc(doc(db, 'users', user.uid));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  return data?.backupSnapshot || null;
 }
 
 /**
