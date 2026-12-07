@@ -125,6 +125,10 @@ export function computePayPeriodSnapshot({
 
   // Today's hours worked: use tracked/synced seconds only (never invent hours from a cycle dump)
   const todayHoursWorked = todayEntry.seconds > 0 ? todayEntry.seconds / 3600 : 0;
+  // Dollar-equivalent progress today so boosted rates, bonuses, or portal earnings syncs
+  // immediately reduce remaining hours needed for today's shift.
+  const effectiveTodayProgressHours =
+    baseRate > 0 ? Math.max(0, todayEntry.earnings / (60 * baseRate)) : todayHoursWorked;
 
   const calendarDaysRemainingAfterToday = Math.max(0, totalDays - 1 - todayIdx);
 
@@ -148,13 +152,13 @@ export function computePayPeriodSnapshot({
   let exactHours = 0;
   if (remainingNeeded > 0.005 && canReachGoalCapacity) {
     if (includeRestOfToday) {
-      const hWithToday = (neededTotalHours + todayHoursWorked) / (1 + activePlannedDays);
+      const hWithToday = (neededTotalHours + effectiveTodayProgressHours) / (1 + activePlannedDays);
       exactHours =
-        hWithToday >= todayHoursWorked
+        hWithToday >= effectiveTodayProgressHours
           ? hWithToday
           : activePlannedDays > 0
           ? neededTotalHours / activePlannedDays
-          : todayHoursWorked;
+          : effectiveTodayProgressHours;
     } else {
       exactHours = activePlannedDays > 0 ? neededTotalHours / activePlannedDays : 0;
     }
@@ -173,7 +177,7 @@ export function computePayPeriodSnapshot({
     activeSimHours = Math.min(16, Math.max(0.25, exactHours));
   }
 
-  const unroundedRemainingTodayHours = Math.max(0, activeSimHours - todayHoursWorked);
+  const unroundedRemainingTodayHours = Math.max(0, activeSimHours - effectiveTodayProgressHours);
   const unroundedRestOfTodayHours =
     includeRestOfToday && calendarDaysRemainingAfterToday >= 0
       ? unroundedRemainingTodayHours
@@ -341,6 +345,7 @@ export function computePayPeriodSnapshot({
     canReachGoalCapacity,
     includeRestOfToday,
     rawRemainingTodayHours: Number(unroundedRemainingTodayHours.toFixed(2)),
+    rawRemainingTodayHoursLabel: formatHoursClean(unroundedRemainingTodayHours),
     restOfTodayHours,
     restOfTodayHoursLabel: formatHoursClean(unroundedRestOfTodayHours),
     restOfTodayDollars,

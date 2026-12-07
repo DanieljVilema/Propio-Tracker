@@ -23,7 +23,9 @@ export function BridgeSetupModal({
   const [copiedEdgeUrl, setCopiedEdgeUrl] = useState(false);
   const [copiedPs, setCopiedPs] = useState(false);
 
-  const edgeStoreUrl = import.meta.env.VITE_EDGE_STORE_URL || '';
+  const edgeStoreUrl =
+    import.meta.env.VITE_EDGE_STORE_URL ||
+    'https://microsoftedge.microsoft.com/addons/detail/ggocobahbhodlbehbgaknimbkhbajoce';
   const isExtConnected = bridgeConnected && bridgeInfo?.source === 'extension';
   const scriptUrl = `${window.location.origin}/Start-PropioAutoBridge.ps1`;
   const oneLiner = `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm '${scriptUrl}' | iex"`;
@@ -170,11 +172,11 @@ export function BridgeSetupModal({
               </a>
               <a
                 href="/propio-edge-extension.zip"
-                download="propio-edge-extension.zip"
+                download="interpreter-auto-call-sensor.zip"
                 className="ghost-action"
                 style={{ justifyContent: 'center', fontSize: '0.76rem' }}
               >
-                <Download size={13} /> Or download unpacked .zip package
+                <Download size={13} /> Or download latest unpacked .zip package
               </a>
             </div>
           ) : (

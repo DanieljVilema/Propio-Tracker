@@ -680,7 +680,11 @@ export function PaycheckCommandView({
 
                 {!isCallActive && remainingDollarsToday > 0 && (
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    ${remainingDollarsToday.toFixed(2)} left for today&apos;s shift
+                    ${remainingDollarsToday.toFixed(2)}
+                    {snap.rawRemainingTodayHours > 0 && snap.rawRemainingTodayHoursLabel
+                      ? ` (${snap.rawRemainingTodayHoursLabel})`
+                      : ''}{' '}
+                    left for today&apos;s shift
                   </span>
                 )}
               </div>
