@@ -221,7 +221,7 @@ function GoalItemRow({
               style={{
                 fontSize: '0.7rem',
                 fontWeight: 600,
-                color: '#4ade80',
+                color: 'var(--color-primary-bright)',
               }}
             >
               +${goal.todayFundedAmount.toFixed(2)} today
@@ -235,7 +235,7 @@ function GoalItemRow({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
           <span className="font-mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginRight: '0.1rem' }}>
-            <strong style={{ color: goal.isFunded ? '#4ade80' : '#f8fafc' }}>
+            <strong style={{ color: goal.isFunded ? 'var(--color-primary-bright)' : 'var(--text-primary)' }}>
               {earnedDisplay}
             </strong>{' '}
             / ${goal.cost.toFixed(0)}
@@ -270,7 +270,7 @@ function GoalItemRow({
         style={{
           position: 'relative',
           height: '7px',
-          backgroundColor: '#1e2736',
+          backgroundColor: 'var(--bg-track, #1e2736)',
           borderRadius: '999px',
           overflow: 'hidden',
         }}
@@ -383,7 +383,7 @@ export function GoalList({
       <div className="flex-between" style={{ marginBottom: '1.1rem', gap: '0.65rem', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
           <Flag size={14} color="#38bdf8" />
-          <span className="section-label" style={{ color: '#e2e8f0' }}>
+          <span className="section-label" style={{ color: 'var(--text-primary)' }}>
             What Your ${Math.round(paycheckGoal)} Pays For
           </span>
           {goalMilestones.length > 0 && (
@@ -417,7 +417,7 @@ export function GoalList({
               style={{
                 padding: '0.32rem 0.7rem',
                 fontSize: '0.78rem',
-                color: '#f8fafc',
+                color: 'var(--text-primary)',
                 borderColor: 'rgba(148, 163, 184, 0.28)',
               }}
             >

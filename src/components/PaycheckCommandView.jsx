@@ -298,7 +298,7 @@ export function PaycheckCommandView({
   const renderSyncPortalForm = () => (
     <form onSubmit={saveSyncPortal} className="sync-portal-box">
       <div className="flex-between" style={{ marginBottom: '0.35rem', gap: '0.5rem' }}>
-        <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}>
+        <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
           Update Cycle Balance
         </span>
         <button
@@ -537,7 +537,7 @@ export function PaycheckCommandView({
       {showSetupGuide && (
         <div className="setup-guide-strip">
           <div className="flex-between" style={{ gap: '0.5rem' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#e2e8f0' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               Quick Start — set up your tracker in 4 clicks
             </span>
             <button
@@ -732,7 +732,7 @@ export function PaycheckCommandView({
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.85rem', flexWrap: 'wrap' }}>
                   <FintechMoney amount={totalEarnedToday} size="3.15rem" />
                   <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                    <strong style={{ color: '#f8fafc' }}>{formatDurationCompact(totalSecondsToday)}</strong> of{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{formatDurationCompact(totalSecondsToday)}</strong> of{' '}
                     {snap.activeSimHoursLabel} worked
                   </span>
                 </div>
@@ -779,7 +779,7 @@ export function PaycheckCommandView({
                           : activeCallType === 'VRI'
                             ? '#a78bfa'
                             : '#22c55e',
-                        color: '#f8fafc',
+                        color: 'var(--text-primary)',
                         fontSize: '0.82rem',
                         padding: '0.46rem 0.8rem',
                       }}
@@ -837,7 +837,7 @@ export function PaycheckCommandView({
                 {remainingDollarsToday <= 0.005 && (snap.rawRemainingTodaySeconds || 0) <= 0 ? (
                   <div
                     className="font-mono"
-                    style={{ fontSize: '1.35rem', fontWeight: 800, color: '#4ade80', marginTop: '0.3rem' }}
+                    style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--color-primary-bright)', marginTop: '0.3rem' }}
                   >
                     ✓ Shift complete
                   </div>
@@ -868,22 +868,22 @@ export function PaycheckCommandView({
                 {activeGoal ? (
                   <>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                      <span className="section-label" style={{ color: '#4ade80' }}>
+                      <span className="section-label" style={{ color: 'var(--color-primary-bright)' }}>
                         Currently Funding
                       </span>
-                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#f8fafc' }}>
+                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         {activeGoal.name}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.3rem', lineHeight: 1.45 }}>
-                      <strong className="font-mono" style={{ color: '#f8fafc' }}>
+                      <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>
                         ${activeGoal.remainingDollars.toFixed(2)}
                       </strong>{' '}
-                      left · ~<strong style={{ color: '#f8fafc' }}>{formatHoursMinutes(activeGoal.remainingTalkMins)}</strong> talk time
+                      left · ~<strong style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(activeGoal.remainingTalkMins)}</strong> talk time
                     </div>
                     <div style={{ marginTop: '0.35rem', fontSize: '0.76rem' }}>
                       {isCallActive ? (
-                        <span style={{ color: '#4ade80', fontWeight: 600 }}>
+                        <span style={{ color: 'var(--color-primary-bright)', fontWeight: 600 }}>
                           ● Live call adding <span className="font-mono">+${currentSessionEarnings.toFixed(2)}</span>
                         </span>
                       ) : activeGoal.finishesToday ? (
@@ -896,17 +896,17 @@ export function PaycheckCommandView({
                         </span>
                       ) : (
                         <span style={{ color: 'var(--text-muted)' }}>
-                          Needs <strong style={{ color: '#f8fafc' }}>${activeGoal.shortfallFromPlan.toFixed(0)} more</strong> under current plan
+                          Needs <strong style={{ color: 'var(--text-primary)' }}>${activeGoal.shortfallFromPlan.toFixed(0)} more</strong> under current plan
                         </span>
                       )}
                     </div>
                   </>
                 ) : (
                   <>
-                    <span className="section-label" style={{ color: '#4ade80' }}>
+                    <span className="section-label" style={{ color: 'var(--color-primary-bright)' }}>
                       Cycle Goal Progress
                     </span>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f8fafc', marginTop: '0.28rem' }}>
+                    <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '0.28rem' }}>
                       {mainGoalRemainingDollars <= 0
                         ? `$${Math.round(mainGoal)} goal reached!`
                         : `$${mainGoalRemainingDollars.toFixed(2)} to hit $${Math.round(mainGoal)}`}
@@ -930,7 +930,7 @@ export function PaycheckCommandView({
                   <PictureInPicture2 size={16} />
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                     Floating Mini-Timer
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
@@ -958,7 +958,7 @@ export function PaycheckCommandView({
                     style={{
                       fontSize: '0.82rem',
                       fontWeight: 700,
-                      color: '#f8fafc',
+                      color: 'var(--text-primary)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.4rem',
@@ -1181,7 +1181,7 @@ export function PaycheckCommandView({
           {showScheduleEditor && (
             <form onSubmit={saveCycleSchedule} className="sync-portal-box" style={{ marginTop: 0, marginBottom: '1rem' }}>
               <div className="flex-between" style={{ marginBottom: '0.6rem', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}>
+                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   Pay Cycle Schedule
                 </span>
                 <button
@@ -1228,7 +1228,7 @@ export function PaycheckCommandView({
               </div>
               {previewScheduleObj && (
                 <div className="font-mono" style={{ marginTop: '0.7rem', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                  14-Day: <strong style={{ color: '#e2e8f0' }}>{formatDate(previewScheduleObj.bw.start)} – {formatDate(previewScheduleObj.bw.end)}</strong>
+                  14-Day: <strong style={{ color: 'var(--text-primary)' }}>{formatDate(previewScheduleObj.bw.start)} – {formatDate(previewScheduleObj.bw.end)}</strong>
                   {' · '}
                   2-Cycle Month: <strong style={{ color: '#38bdf8' }}>{formatDate(previewScheduleObj.tc.start)} – {formatDate(previewScheduleObj.tc.end)}</strong>
                 </div>
@@ -1305,7 +1305,7 @@ export function PaycheckCommandView({
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                     <span
                       className="font-mono"
-                      style={{ fontSize: '1.7rem', fontWeight: 700, color: '#f8fafc', lineHeight: 1.1 }}
+                      style={{ fontSize: '1.7rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.1 }}
                     >
                       ${Math.round(mainGoal)}
                     </span>
@@ -1363,7 +1363,7 @@ export function PaycheckCommandView({
               style={{ marginBottom: '0.45rem', fontSize: '0.78rem', gap: '0.5rem', flexWrap: 'wrap' }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <strong style={{ color: '#4ade80' }}>
+                <strong style={{ color: 'var(--color-primary-bright)' }}>
                   {Math.round(snap.earnedGoalPct)}% earned
                 </strong>
                 {todayBarPct > 0.3 && (
@@ -1427,7 +1427,7 @@ export function PaycheckCommandView({
               <div className="equation-strip" style={{ marginTop: 0 }}>
                 <span className="equation-item">
                   <span className="equation-dot" style={{ background: '#22c55e' }} />
-                  <strong className="font-mono" style={{ color: '#4ade80' }}>
+                  <strong className="font-mono" style={{ color: 'var(--color-primary-bright)' }}>
                     ${snap.periodEarnedSoFar.toFixed(0)}
                   </strong>{' '}
                   earned
@@ -1447,7 +1447,7 @@ export function PaycheckCommandView({
 
                 <span className="equation-item">
                   <span className="equation-dot" style={{ background: '#94a3b8' }} />
-                  <strong className="font-mono" style={{ color: '#cbd5e1' }}>
+                  <strong className="font-mono" style={{ color: 'var(--text-secondary)' }}>
                     +${snap.futureDaysDollars.toFixed(0)}
                   </strong>{' '}
                   future ({snap.activePlannedDays}d × {snap.activeSimHoursLabel})
@@ -1578,7 +1578,7 @@ export function PaycheckCommandView({
                   </button>
 
                   <div className="stepper-readout">
-                    <strong className="font-mono" style={{ fontSize: '1.15rem', color: '#f8fafc' }}>
+                    <strong className="font-mono" style={{ fontSize: '1.15rem', color: 'var(--text-primary)' }}>
                       {snap.activePlannedDays}
                     </strong>{' '}
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
@@ -1691,7 +1691,7 @@ export function PaycheckCommandView({
               type="button"
               onClick={() => setShowCallsDrawer((v) => !v)}
               className="ghost-action"
-              style={{ padding: '0.32rem 0.68rem', color: '#e2e8f0', fontWeight: 600 }}
+              style={{ padding: '0.32rem 0.68rem', color: 'var(--text-primary)', fontWeight: 600 }}
             >
               {showCallsDrawer ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
               {activeLogDateISO === todayISO
@@ -1773,7 +1773,7 @@ export function PaycheckCommandView({
                             minute: '2-digit',
                           })}
                         </span>
-                        <span style={{ color: '#f8fafc', fontWeight: 600 }}>
+                        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
                           {formatDurationCompact(c.durationSec)}
                         </span>
                         <span
@@ -1787,7 +1787,7 @@ export function PaycheckCommandView({
                       </div>
 
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
-                        <span style={{ color: '#4ade80', fontWeight: 600 }}>+${c.earnings.toFixed(2)}</span>
+                        <span style={{ color: 'var(--color-primary-bright)', fontWeight: 600 }}>+${c.earnings.toFixed(2)}</span>
                         {activeLogDateISO === todayISO && (
                           <button
                             type="button"

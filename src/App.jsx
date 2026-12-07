@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   AudioLines,
-  Settings,
+  Sun,
+  Moon,
+  HelpCircle,
   Cloud,
   CloudCheck,
   ChevronDown,
@@ -22,12 +24,14 @@ import {
   updateBackupFrequency,
   saveFullCloudBackup,
   fetchFullCloudBackup,
+  submitUserFeedback,
 } from './services/cloudService';
 import { useAutoCallBridge } from './hooks/useAutoCallBridge';
 import { PaycheckCommandView } from './components/PaycheckCommandView';
 import { BridgeSetupModal } from './components/BridgeSetupModal';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountProfileModal } from './components/AccountProfileModal';
+import { HelpModal } from './components/HelpModal';
 import { FloatingBuddyRenderer } from './components/FloatingBuddyPiP';
 import { useFloatingBuddy } from './hooks/useFloatingBuddy';
 import {
@@ -197,6 +201,17 @@ export default function App() {
   const [showPortalRefreshPrompt, setShowPortalRefreshPrompt] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
+  const [theme, setTheme] = useState(() => localStorage.getItem('propio_theme_v2') || 'dark');
+
+  useEffect(() => {
+    if (theme === 'light') {
+      document.documentElement.dataset.theme = 'light';
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+    localStorage.setItem('propio_theme_v2', theme);
+  }, [theme]);
 
   // --- Google Auth & Cloud Backup ---
   const [user, setUser] = useState(null);
@@ -1266,13 +1281,25 @@ export default function App() {
 
         <div className="topbar-actions">
           <button
-            onClick={() => setShowSettingsModal(true)}
+            type="button"
+            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
             className="ghost-action"
-            style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
-            title="Edit OPI/VRI pay rates and default shift hours"
+            style={{ padding: '0.36rem 0.52rem' }}
+            title={theme === 'light' ? 'Switch to Dark theme' : 'Switch to Light theme'}
+            aria-label={theme === 'light' ? 'Switch to Dark theme' : 'Switch to Light theme'}
           >
-            <Settings size={14} />
-            Settings
+            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} color="#fbbf24" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowHelpModal(true)}
+            className="ghost-action"
+            style={{ padding: '0.35rem 0.62rem', fontSize: '0.78rem' }}
+            title="Quick Tour, FAQ & Report a Bug"
+          >
+            <HelpCircle size={14} color="#38bdf8" />
+            Help
           </button>
 
           <div
@@ -1552,6 +1579,19 @@ export default function App() {
           onImportLocalBackup={handleImportLocalBackup}
           onClearOldHistory={handleClearOldHistory}
           onClose={() => setShowAccountModal(false)}
+        />
+      )}
+
+      {showHelpModal && (
+        <HelpModal
+          user={user}
+          alias={userAlias}
+          onOpenAutoSetup={() => setShowBridgeModal(true)}
+          onOpenAccount={() => setShowAccountModal(true)}
+          onSubmitFeedback={({ category, message }) =>
+            submitUserFeedback({ user, alias: userAlias, category, message })
+          }
+          onClose={() => setShowHelpModal(false)}
         />
       )}
 

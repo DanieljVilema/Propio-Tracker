@@ -2,6 +2,7 @@ import {
   doc,
   getDoc,
   setDoc,
+  addDoc,
   deleteDoc,
   collection,
   query,
@@ -388,4 +389,27 @@ export async function fetchHistoryAndFriendsData(currentUser) {
     friendsList: friendParticipants,
     allParticipants: [myParticipant, ...friendParticipants],
   };
+}
+
+/**
+ * Submits bug reports or feature ideas directly to Firestore `feedback` collection.
+ */
+export async function submitUserFeedback({ user, alias, category, message }) {
+  if (!isFirebaseConfigured) {
+    throw new Error('Cloud feedback is not configured.');
+  }
+  const cleanMsg = String(message || '').trim().slice(0, 1200);
+  if (!cleanMsg) {
+    throw new Error('Please write a short message first.');
+  }
+  await addDoc(collection(db, 'feedback'), {
+    category: category === 'bug' ? 'bug' : category === 'idea' ? 'idea' : 'question',
+    message: cleanMsg,
+    uid: user?.uid || null,
+    email: user?.email || null,
+    alias: alias || user?.displayName || 'Anonymous',
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    createdAt: serverTimestamp(),
+  });
+  return true;
 }
