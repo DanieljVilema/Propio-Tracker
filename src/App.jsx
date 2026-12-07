@@ -192,14 +192,19 @@ export default function App() {
     const saved = localStorage.getItem('propio_auto_armed_v2');
     return saved === null ? true : saved === 'true';
   });
-  const [localWinBridgeEnabled, setLocalWinBridgeEnabled] = useState(
-    () => localStorage.getItem('propio_win_bridge_v2') === 'true'
-  );
   const [showBridgeModal, setShowBridgeModal] = useState(false);
   const [showPortalRefreshPrompt, setShowPortalRefreshPrompt] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [dismissedEdgeNotice, setDismissedEdgeNotice] = useState(
+    () => sessionStorage.getItem('propio_edge_notice_dismissed') === '1'
+  );
+  const [copiedEdgeLink, setCopiedEdgeLink] = useState(false);
+  const isEdgeBrowser = useMemo(() => {
+    if (typeof navigator === 'undefined') return true;
+    return /Edg\//i.test(navigator.userAgent || '');
+  }, []);
 
   useEffect(() => {
     delete document.documentElement.dataset.theme;
@@ -482,7 +487,6 @@ export default function App() {
     localStorage.setItem('propio_settings_v2', JSON.stringify(settings));
     localStorage.setItem('propio_goals', JSON.stringify(goals));
     localStorage.setItem('propio_auto_armed_v2', String(isAutoArmed));
-    localStorage.setItem('propio_win_bridge_v2', String(localWinBridgeEnabled));
     localStorage.setItem('propio_cycle_prior_adj_v2', JSON.stringify(cyclePriorAdjMap));
     localStorage.setItem('propio_planned_days_by_mode_v2', JSON.stringify(plannedDaysByMode));
     localStorage.setItem('propio_include_today_v2', String(includeRestOfToday));
@@ -493,7 +497,6 @@ export default function App() {
     settings,
     goals,
     isAutoArmed,
-    localWinBridgeEnabled,
     cyclePriorAdjMap,
     plannedDaysByMode,
     includeRestOfToday,
@@ -730,7 +733,7 @@ export default function App() {
     forceResetBridgeCall,
   } = useAutoCallBridge({
     isArmed: isAutoArmed,
-    enableLocalPolling: localWinBridgeEnabled,
+    enableLocalPolling: false,
     browserFilter: settings.browserFilter,
     minCallSeconds: settings.minCallSeconds,
     onAutoStart: ({ startTimeMs, callType }) => {
@@ -1342,6 +1345,70 @@ export default function App() {
         </div>
       </header>
 
+      {!isEdgeBrowser && !bridgeConnected && !dismissedEdgeNotice && (
+        <div
+          style={{
+            padding: '0.62rem 0.9rem',
+            borderRadius: '10px',
+            background: 'rgba(245, 158, 11, 0.1)',
+            border: '1px solid rgba(245, 158, 11, 0.34)',
+            color: '#fde68a',
+            fontSize: '0.79rem',
+            marginBottom: '1rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.65rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            <strong>Best in Microsoft Edge:</strong> Open this tracker in Edge for 1-click Auto-Sensor setup (or use manual .zip install).
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(window.location.origin);
+                  setCopiedEdgeLink(true);
+                  setTimeout(() => setCopiedEdgeLink(false), 2000);
+                } catch {
+                  // ignore
+                }
+              }}
+              className="ghost-action"
+              style={{ fontSize: '0.72rem', padding: '0.25rem 0.58rem', color: '#fef3c7', borderColor: 'rgba(251, 191, 36, 0.4)' }}
+            >
+              {copiedEdgeLink ? 'Copied!' : 'Copy Link'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBridgeModal(true)}
+              className="ghost-action"
+              style={{ fontSize: '0.72rem', padding: '0.25rem 0.58rem', color: '#fef3c7', borderColor: 'rgba(251, 191, 36, 0.4)' }}
+            >
+              Install Guide
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedEdgeNotice(true);
+                try {
+                  sessionStorage.setItem('propio_edge_notice_dismissed', '1');
+                } catch {
+                  // ignore
+                }
+              }}
+              style={{ background: 'none', border: 'none', color: '#fde68a', cursor: 'pointer', padding: '0.15rem' }}
+              aria-label="Dismiss Edge notice"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       {restoreBanner && (
         <div
           style={{
@@ -1453,8 +1520,6 @@ export default function App() {
           bridgeConnected={bridgeConnected}
           bridgeInfo={bridgeInfo}
           isAutoArmed={isAutoArmed}
-          localWinBridgeEnabled={localWinBridgeEnabled}
-          onToggleLocalWinBridge={(val) => setLocalWinBridgeEnabled(val)}
           onToggleAutoArmed={() => setIsAutoArmed((a) => !a)}
           onClose={handleCloseBridgeModal}
         />
