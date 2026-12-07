@@ -1238,23 +1238,23 @@ export function PaycheckCommandView({
             className="flex-between"
             style={{ alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.1rem' }}
           >
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.85rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '1.1rem', flexWrap: 'wrap' }}>
               <div className="editable-field-group">
                 <span className="editable-field-hint">Earned this cycle</span>
-                <button
-                  type="button"
-                  onClick={() => openSyncPanel('card2')}
-                  className="cycle-earned-btn"
-                  title="Click to enter your current portal balance and today's hours"
-                >
-                  <FintechMoney amount={snap.periodEarnedSoFar} size="2.25rem" />
-                  <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#4ade80', marginLeft: '4px' }}>
-                    Update Balance
-                  </span>
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <FintechMoney amount={snap.periodEarnedSoFar} size="2.3rem" />
+                  <button
+                    type="button"
+                    onClick={() => openSyncPanel('card2')}
+                    className="inline-action-btn emerald"
+                    title="Enter your current portal balance and today's hours"
+                  >
+                    <RefreshCw size={12} /> Update Balance
+                  </button>
+                </div>
               </div>
 
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', paddingBottom: '0.55rem' }}>
+              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', paddingBottom: '0.45rem' }}>
                 of
               </span>
 
@@ -1293,20 +1293,25 @@ export function PaycheckCommandView({
                     </button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMainGoalDraft(String(Math.round(mainGoal)));
-                      setEditingMainGoal(true);
-                    }}
-                    className="main-goal-btn font-mono"
-                    title="Click to change your main paycheck goal"
-                  >
-                    ${Math.round(mainGoal)}
-                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#38bdf8', fontFamily: 'inherit' }}>
-                      Edit Goal
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span
+                      className="font-mono"
+                      style={{ fontSize: '1.7rem', fontWeight: 700, color: '#f8fafc', lineHeight: 1.1 }}
+                    >
+                      ${Math.round(mainGoal)}
                     </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMainGoalDraft(String(Math.round(mainGoal)));
+                        setEditingMainGoal(true);
+                      }}
+                      className="inline-action-btn sky"
+                      title="Change your paycheck goal amount"
+                    >
+                      <Pencil size={11} /> Edit Goal
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

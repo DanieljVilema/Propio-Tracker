@@ -227,30 +227,38 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.38rem;
-  padding: 0.4rem 0.65rem;
+  padding: 0.38rem 0.72rem;
   border-radius: 8px;
   font-size: 0.78rem;
-  font-weight: 500;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
   font-family: inherit;
 }
 
 .ghost-action:hover {
-  background: rgba(255, 255, 255, 0.055);
-  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #ffffff;
+}
+
+.ghost-action:active {
+  transform: translateY(1px);
 }
 
 .ghost-action.active {
-  background: rgba(34, 197, 94, 0.1);
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(74, 222, 128, 0.42);
   color: var(--color-primary-bright);
 }
 
 .ghost-action.warn {
-  background: rgba(245, 158, 11, 0.12);
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.42);
   color: #fbbf24;
 }
 
@@ -383,14 +391,16 @@ body {
 }
 
 .btn-ghost {
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.065);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(148, 163, 184, 0.48);
+  color: #ffffff;
 }
 
 .input {
@@ -1243,23 +1253,76 @@ body {
 .cycle-date-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: 7px;
-  border: 1px dashed rgba(148, 163, 184, 0.25);
-  background: transparent;
-  color: var(--text-secondary);
+  gap: 0.38rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
   font-size: 0.78rem;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
 }
 
 .cycle-date-btn:hover,
 .cycle-date-btn.active {
-  border-color: rgba(56, 189, 248, 0.45);
-  background: rgba(56, 189, 248, 0.08);
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+  color: #ffffff;
+}
+
+.inline-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: #f8fafc;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.inline-action-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(148, 163, 184, 0.5);
+  color: #ffffff;
+}
+
+.inline-action-btn:active {
+  transform: translateY(1px);
+}
+
+.inline-action-btn.emerald {
+  border-color: rgba(74, 222, 128, 0.36);
+  background: rgba(34, 197, 94, 0.1);
+  color: #86efac;
+}
+
+.inline-action-btn.emerald:hover {
+  border-color: rgba(74, 222, 128, 0.62);
+  background: rgba(34, 197, 94, 0.18);
+  color: #dcfce7;
+}
+
+.inline-action-btn.sky {
+  border-color: rgba(56, 189, 248, 0.36);
+  background: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+}
+
+.inline-action-btn.sky:hover {
+  border-color: rgba(56, 189, 248, 0.62);
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
 }
 
 /* Explicit 3-Part Math Equation Row */
@@ -1388,20 +1451,21 @@ body {
 }
 
 .preset-chip {
-  padding: 0.25rem 0.6rem;
+  padding: 0.28rem 0.65rem;
   border-radius: 7px;
-  border: 1px solid var(--border-subtle);
-  background: transparent;
-  color: var(--text-secondary);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
   font-size: 0.74rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
 }
 
 .preset-chip:hover {
-  border-color: var(--border-strong);
-  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.48);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
 }
 
 .preset-chip.active {
