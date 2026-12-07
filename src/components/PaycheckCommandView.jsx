@@ -168,7 +168,6 @@ export function PaycheckCommandView({
   const [syncCycleDraft, setSyncCycleDraft] = useState('');
   const [syncHoursDraft, setSyncHoursDraft] = useState('0');
   const [syncMinsDraft, setSyncMinsDraft] = useState('0');
-  const [syncAutoFitDraft, setSyncAutoFitDraft] = useState(true);
 
   const [showRateWindowForm, setShowRateWindowForm] = useState(false);
   const [winStartDraft, setWinStartDraft] = useState('09:30');
@@ -292,7 +291,6 @@ export function PaycheckCommandView({
       cycleTotalDollars: cycleVal,
       todayHours: parsedSyncH,
       todayMinutes: parsedSyncM,
-      autoFitAfterSync: syncAutoFitDraft,
     });
     setSyncPanelLocation(null);
   };
@@ -343,28 +341,6 @@ export function PaycheckCommandView({
           <Check size={13} /> Save Balance
         </button>
       </div>
-
-      <label
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '0.45rem',
-          marginTop: '0.65rem',
-          fontSize: '0.75rem',
-          color: 'var(--text-secondary)',
-          cursor: 'pointer',
-        }}
-      >
-        <input
-          type="checkbox"
-          checked={syncAutoFitDraft}
-          onChange={(e) => setSyncAutoFitDraft(e.target.checked)}
-          style={{ accentColor: '#22c55e', cursor: 'pointer' }}
-        />
-        <span>
-          Auto-update daily hours needed to hit <strong className="font-mono">${Math.round(mainGoal)}</strong> (keeps hours worked today unchanged)
-        </span>
-      </label>
 
       <details
         style={{

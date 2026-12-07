@@ -248,9 +248,10 @@ export default function App() {
     return saved === null ? true : saved === 'true';
   });
   const [simHoursPerDay, setSimHoursPerDay] = useState(null);
-  const [isAutoFitGoal, setIsAutoFitGoal] = useState(
-    () => localStorage.getItem('propio_autofit_goal_v2') === 'true'
-  );
+  const [isAutoFitGoal, setIsAutoFitGoal] = useState(() => {
+    const saved = localStorage.getItem('propio_autofit_goal_v2');
+    return saved === null ? true : saved === 'true';
+  });
 
   // Lightweight 1s clock tick only while a Rate Window is configured
   useEffect(() => {
@@ -589,7 +590,7 @@ export default function App() {
   );
 
   const handleSyncPortalProgress = useCallback(
-    ({ cycleTotalDollars, todayHours = 0, todayMinutes = 0, autoFitAfterSync = true }) => {
+    ({ cycleTotalDollars, todayHours = 0, todayMinutes = 0 }) => {
       const safeCycleTotal = Math.max(0, Number(cycleTotalDollars) || 0);
       const targetTodaySec = Math.max(
         0,
@@ -640,9 +641,7 @@ export default function App() {
         ...prev,
         [current14dStartISO]: newPriorAdj,
       }));
-      if (autoFitAfterSync) {
-        setIsAutoFitGoal(true);
-      }
+      setIsAutoFitGoal(true);
     },
     [
       currentModeKey,
