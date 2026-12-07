@@ -21,6 +21,15 @@ function getCategoryMeta(catId) {
   return GOAL_CATEGORIES.find((c) => c.id === catId) || GOAL_CATEGORIES[2];
 }
 
+function formatTalkMins(totalMins) {
+  const safe = Math.max(0, Math.round(totalMins || 0));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
 function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
   const barTrackRef = useRef(null);
   const prevAmountRef = useRef(goal.earnedAmount);
@@ -43,12 +52,18 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
     prevAmountRef.current = current;
   }, [goal.earnedAmount]);
 
-  const showProjected = !goal.isFunded && goal.projectedPct > goal.earnedPct;
+  const showWithToday = !goal.isFunded && (goal.withTodayPct || 0) > goal.earnedPct + 0.2;
+  const showProjected =
+    !goal.isFunded && goal.projectedPct > Math.max(goal.earnedPct, goal.withTodayPct || 0) + 0.2;
+  const earnedDisplay =
+    goal.isFunded || goal.earnedAmount === 0
+      ? `$${goal.earnedAmount.toFixed(0)}`
+      : `$${goal.earnedAmount.toFixed(2)}`;
 
   return (
     <div className="goal-row">
       <div className="flex-between" style={{ marginBottom: '0.45rem', gap: '0.65rem', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0, flexWrap: 'wrap' }}>
           <span
             className="category-badge"
             style={{ background: cat.bg, color: cat.color }}
@@ -72,11 +87,26 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
             <span className="goal-badge funded">
               <Check size={11} /> Covered
             </span>
+          ) : goal.finishesToday ? (
+            <span className="goal-badge today">Finishes today</span>
           ) : goal.willUnlock && goal.unlockLabel ? (
             <span className="goal-badge projected">Covered {goal.unlockLabel}</span>
           ) : goal.shortfallFromPlan > 0 ? (
             <span className="goal-badge muted">${goal.shortfallFromPlan.toFixed(0)} short</span>
           ) : null}
+
+          {goal.todayFundedAmount >= 0.01 && (
+            <span
+              className="font-mono"
+              style={{
+                fontSize: '0.7rem',
+                fontWeight: 600,
+                color: '#4ade80',
+              }}
+            >
+              +${goal.todayFundedAmount.toFixed(2)} today
+            </span>
+          )}
 
           {isActiveGoal && isCallActive && !goal.isFunded && (
             <span className="goal-badge live">Funding live</span>
@@ -86,7 +116,7 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
           <span className="font-mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
             <strong style={{ color: goal.isFunded ? '#4ade80' : '#f8fafc' }}>
-              ${goal.earnedAmount.toFixed(0)}
+              {earnedDisplay}
             </strong>{' '}
             / ${goal.cost.toFixed(0)}
           </span>
@@ -119,7 +149,19 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
               position: 'absolute',
               inset: 0,
               width: `${goal.projectedPct}%`,
-              background: 'rgba(56, 189, 248, 0.36)',
+              background: 'rgba(56, 189, 248, 0.34)',
+              borderRadius: '999px',
+              transition: 'width 0.3s ease',
+            }}
+          />
+        )}
+        {showWithToday && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: `${goal.withTodayPct}%`,
+              background: 'rgba(45, 212, 191, 0.52)',
               borderRadius: '999px',
               transition: 'width 0.3s ease',
             }}
@@ -139,6 +181,25 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
           }}
         />
       </div>
+
+      {isActiveGoal && !goal.isFunded && goal.remainingDollars > 0 && (
+        <div
+          className="font-mono"
+          style={{
+            marginTop: '0.35rem',
+            fontSize: '0.73rem',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <strong style={{ color: '#f8fafc' }}>${goal.remainingDollars.toFixed(2)}</strong> left · ~
+          {formatTalkMins(goal.remainingTalkMins)} talk time
+          {showWithToday && !goal.finishesToday && (
+            <span style={{ color: '#2dd4bf' }}>
+              {' '}· reaches {Math.round(goal.withTodayPct)}% by end of today
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -217,17 +278,45 @@ export function GoalList({
       </div>
 
       {goalMilestones.length > 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-          {goalMilestones.map((goal) => (
-            <GoalItemRow
-              key={goal.id}
-              goal={goal}
-              isActiveGoal={goal.id === activeGoalId}
-              isCallActive={isCallActive}
-              onDeleteGoal={onDeleteGoal}
-            />
-          ))}
-        </div>
+        <>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            {goalMilestones.map((goal) => (
+              <GoalItemRow
+                key={goal.id}
+                goal={goal}
+                isActiveGoal={goal.id === activeGoalId}
+                isCallActive={isCallActive}
+                onDeleteGoal={onDeleteGoal}
+              />
+            ))}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.85rem',
+              flexWrap: 'wrap',
+              marginTop: '0.95rem',
+              paddingTop: '0.7rem',
+              borderTop: '1px solid var(--border-subtle)',
+              fontSize: '0.72rem',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '999px', background: '#4ade80' }} />
+              Earned
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '999px', background: '#2dd4bf' }} />
+              Rest of today
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '999px', background: 'rgba(56, 189, 248, 0.55)' }} />
+              Future days
+            </span>
+          </div>
+        </>
       ) : (
         <p style={{ margin: '0 0 0.85rem', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
           Break your ${Math.round(paycheckGoal)} target into concrete items (Bills, Savings, Personal, or a Reward) so you see exactly what your shifts are paying for.

@@ -45,7 +45,7 @@ export function useFloatingBuddy() {
     try {
       const win = await window.documentPictureInPicture.requestWindow({
         width: 324,
-        height: 78,
+        height: 82,
       });
 
       hydratePipDocument(win);
@@ -76,7 +76,7 @@ export function useFloatingBuddy() {
       const next = !prev;
       if (pipWindow) {
         try {
-          pipWindow.resizeTo(336, next ? 286 : 78);
+          pipWindow.resizeTo(336, next ? 280 : 82);
         } catch {
           // Ignore if OS restricts resize
         }

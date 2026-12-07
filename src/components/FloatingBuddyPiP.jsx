@@ -6,10 +6,10 @@ import {
   ChevronUp,
   Phone,
   PhoneOff,
-  Wallet,
   Video,
   Mic,
-  TrendingUp,
+  Clock,
+  DollarSign,
 } from 'lucide-react';
 import { formatDurationHMS, formatDurationCompact } from '../utils/dateUtils';
 
@@ -60,12 +60,12 @@ function BuddyCardContent({
   onToggleExpand,
   totalEarnedToday,
   totalSecondsToday,
-  activePeriodEarned,
-  projectedPaycheck,
-  goalHitLabel,
-  paycheckGoal,
   dailyGoalDollars,
-  cycleLabel,
+  dailyTargetHours,
+  dailyTargetLabel,
+  remainingTodaySeconds,
+  remainingTodayLabel,
+  activeGoalLabel,
   isCallActive,
   activeCallType,
   isSurgeActive,
@@ -87,21 +87,33 @@ function BuddyCardContent({
       ? '#fbbf24'
       : '#4ade80';
 
-  const paycheckPct =
-    paycheckGoal > 0 ? Math.min(100, (activePeriodEarned / paycheckGoal) * 100) : 100;
-  const projectedPct =
-    paycheckGoal > 0 && projectedPaycheck != null
-      ? Math.min(100, (projectedPaycheck / paycheckGoal) * 100)
-      : paycheckPct;
-
   const remainingTodayDollars = Math.max(0, (dailyGoalDollars || 0) - totalEarnedToday);
-  const roundedDelta =
-    projectedPaycheck != null ? Math.round(projectedPaycheck - paycheckGoal) : null;
+  const safeRemainingSec = Math.max(0, Number(remainingTodaySeconds || 0));
+  const isDailyGoalHit = remainingTodayDollars <= 0.005 && safeRemainingSec <= 0;
 
-  // Format live money with 3rd fractional cent digit while call is ticking
-  const fixed3 = Math.max(0, totalEarnedToday).toFixed(3);
-  const wholeAndCents = fixed3.slice(0, -1);
-  const thirdDigit = fixed3.slice(-1);
+  const todayTargetSec = Math.max(1, (dailyTargetHours || 8) * 3600);
+  const todayPct = Math.min(
+    100,
+    Math.max(
+      (totalSecondsToday / todayTargetSec) * 100,
+      dailyGoalDollars > 0 ? (totalEarnedToday / dailyGoalDollars) * 100 : 0
+    )
+  );
+
+  // Format live call money with 3rd fractional cent digit while call is ticking
+  const callFixed3 = Math.max(0, currentSessionEarnings).toFixed(3);
+  const callWholeCents = callFixed3.slice(0, -1);
+  const callThirdDigit = callFixed3.slice(-1);
+
+  const todayFixed3 = Math.max(0, totalEarnedToday).toFixed(3);
+  const todayWholeCents = todayFixed3.slice(0, -1);
+  const todayThirdDigit = todayFixed3.slice(-1);
+
+  const countdownDisplay = isDailyGoalHit
+    ? 'Done'
+    : isCallActive
+      ? formatDurationHMS(safeRemainingSec)
+      : remainingTodayLabel || formatDurationCompact(safeRemainingSec);
 
   return (
     <div
@@ -109,7 +121,7 @@ function BuddyCardContent({
         fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
         color: '#f8fafc',
         background: '#0e121a',
-        padding: '10px 12px',
+        padding: '10px 12px 9px',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -117,7 +129,7 @@ function BuddyCardContent({
         userSelect: 'none',
       }}
     >
-      {/* Compact Header Row */}
+      {/* Compact Header Row (Minimal View) */}
       <div
         style={{
           display: 'flex',
@@ -137,7 +149,7 @@ function BuddyCardContent({
             cursor: 'pointer',
             padding: '2px 0',
           }}
-          title={expanded ? 'Click to collapse' : 'Click to view paycheck projection'}
+          title={expanded ? 'Click to collapse' : 'Click to view today shift details'}
         >
           <CallStatusBadge
             isCallActive={isCallActive}
@@ -146,49 +158,96 @@ function BuddyCardContent({
             verifyingCall={verifyingCall}
           />
 
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                fontSize: '1.28rem',
-                fontWeight: 800,
-                color: accentColor,
-                lineHeight: 1.08,
-                letterSpacing: '-0.03em',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              ${wholeAndCents}
-              {isCallActive && (
-                <span style={{ fontSize: '0.72em', opacity: 0.62 }}>{thirdDigit}</span>
-              )}
-            </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            {isCallActive ? (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    gap: '6px',
+                    lineHeight: 1.08,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                      fontSize: '1.22rem',
+                      fontWeight: 800,
+                      color: accentColor,
+                      letterSpacing: '-0.03em',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {formatDurationHMS(durationSeconds)}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '0.66rem',
+                      fontWeight: 700,
+                      color: '#cbd5e1',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    {activeCallType}
+                    {isSurgeActive ? '⚡' : ''}
+                  </span>
+                </div>
 
-            <div
-              style={{
-                fontSize: '0.7rem',
-                color: isCallActive
-                  ? '#e2e8f0'
-                  : verifyingCall
-                    ? '#fbbf24'
-                    : '#94a3b8',
-                fontVariantNumeric: 'tabular-nums',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                marginTop: '2px',
-              }}
-            >
-              {isCallActive
-                ? `${activeCallType}${isSurgeActive ? '⚡' : ''} · ${formatDurationHMS(
-                    durationSeconds
-                  )} (+$${currentSessionEarnings.toFixed(2)})`
-                : verifyingCall
-                  ? `Verifying (${Math.floor(verifyingCall.elapsedSec)}s)...`
-                  : `Today · ${formatDurationCompact(totalSecondsToday)} · Proj $${
-                      projectedPaycheck != null ? Math.round(projectedPaycheck) : '—'
-                    }`}
-            </div>
+                <div
+                  style={{
+                    fontSize: '0.7rem',
+                    color: '#e2e8f0',
+                    fontVariantNumeric: 'tabular-nums',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    marginTop: '2px',
+                    fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                  }}
+                >
+                  +${callWholeCents}
+                  <span style={{ opacity: 0.6 }}>{callThirdDigit}</span>
+                  <span style={{ color: '#94a3b8' }}>
+                    {isDailyGoalHit ? ' · Shift hit' : ` · ${countdownDisplay} left`}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div
+                  style={{
+                    fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                    fontSize: '1.24rem',
+                    fontWeight: 800,
+                    color: accentColor,
+                    lineHeight: 1.08,
+                    letterSpacing: '-0.03em',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  ${todayWholeCents}
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '0.7rem',
+                    color: verifyingCall ? '#fbbf24' : '#94a3b8',
+                    fontVariantNumeric: 'tabular-nums',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    marginTop: '2px',
+                  }}
+                >
+                  {verifyingCall
+                    ? `Verifying (${Math.floor(verifyingCall.elapsedSec)}s)...`
+                    : isDailyGoalHit
+                      ? `Today · ${formatDurationCompact(totalSecondsToday)} · Goal hit`
+                      : `${formatDurationCompact(totalSecondsToday)} · ${countdownDisplay} left`}
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -208,14 +267,41 @@ function BuddyCardContent({
             cursor: 'pointer',
             flexShrink: 0,
           }}
-          title={expanded ? 'Collapse' : 'Expand paycheck details'}
+          title={expanded ? 'Collapse' : 'Expand today details'}
           aria-label={expanded ? 'Collapse floating buddy' : 'Expand floating buddy'}
         >
           {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
       </div>
 
-      {/* Expanded Telemetry */}
+      {/* Minimal-view Daily Shift Progress Bar (bar only — always visible) */}
+      {!expanded && (
+        <div
+          style={{
+            marginTop: '8px',
+            height: 4,
+            width: '100%',
+            background: 'rgba(255, 255, 255, 0.09)',
+            borderRadius: 999,
+            overflow: 'hidden',
+          }}
+          title={`Today's shift: ${todayPct.toFixed(0)}%`}
+        >
+          <div
+            style={{
+              height: '100%',
+              width: `${todayPct}%`,
+              background: isSurgeActive
+                ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
+                : 'linear-gradient(90deg, #16a34a, #4ade80)',
+              borderRadius: 999,
+              transition: 'width 0.3s ease',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Expanded Today Telemetry (Today Earned + Live Countdown Left + Daily Progress Bar) */}
       {expanded && (
         <div
           style={{
@@ -228,6 +314,7 @@ function BuddyCardContent({
           }}
         >
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+            {/* Earned Today */}
             <div
               style={{
                 background: 'rgba(255, 255, 255, 0.04)',
@@ -242,46 +329,40 @@ function BuddyCardContent({
                   color: '#94a3b8',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: '3px',
                   letterSpacing: '0.06em',
                 }}
               >
-                <TrendingUp size={10} /> PROJ PAYCHECK
+                <DollarSign size={10} /> TODAY EARNED
               </div>
               <div
+                className="font-mono"
                 style={{
                   fontSize: '0.96rem',
                   fontWeight: 800,
-                  color: '#f8fafc',
+                  color: '#4ade80',
                   marginTop: '2px',
                   fontVariantNumeric: 'tabular-nums',
-                  display: 'flex',
-                  alignItems: 'baseline',
-                  gap: '5px',
-                  flexWrap: 'wrap',
                 }}
               >
-                <span className="font-mono">
-                  ${projectedPaycheck != null ? Math.round(projectedPaycheck) : '—'}
-                </span>
-                {roundedDelta !== null && (
-                  <span
-                    style={{
-                      fontSize: '0.64rem',
-                      fontWeight: 600,
-                      color: roundedDelta >= 0 ? '#4ade80' : '#fbbf24',
-                    }}
-                  >
-                    {roundedDelta === 0
-                      ? 'On target'
-                      : roundedDelta > 0
-                        ? `+$${roundedDelta} over`
-                        : `$${Math.abs(roundedDelta)} short`}
-                  </span>
+                ${todayWholeCents}
+                {isCallActive && (
+                  <span style={{ fontSize: '0.72em', opacity: 0.62 }}>{todayThirdDigit}</span>
                 )}
+              </div>
+              <div
+                style={{
+                  fontSize: '0.62rem',
+                  color: '#94a3b8',
+                  marginTop: '2px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {formatDurationCompact(totalSecondsToday)} worked
               </div>
             </div>
 
+            {/* Today Left (Live Countdown + Remaining $) */}
             <div
               style={{
                 background: 'rgba(255, 255, 255, 0.04)',
@@ -294,28 +375,41 @@ function BuddyCardContent({
                 style={{
                   fontSize: '0.58rem',
                   color: '#94a3b8',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '3px',
                   letterSpacing: '0.06em',
                 }}
               >
-                TODAY LEFT
+                <Clock size={10} /> TODAY LEFT
               </div>
               <div
                 className="font-mono"
                 style={{
                   fontSize: '0.96rem',
                   fontWeight: 800,
-                  color: remainingTodayDollars <= 0 ? '#4ade80' : '#f8fafc',
+                  color: isDailyGoalHit ? '#4ade80' : '#f8fafc',
                   marginTop: '2px',
                   fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                {remainingTodayDollars <= 0
-                  ? 'Goal hit'
-                  : `$${remainingTodayDollars.toFixed(2)}`}
+                {isDailyGoalHit ? 'Goal hit' : countdownDisplay}
+              </div>
+              <div
+                className="font-mono"
+                style={{
+                  fontSize: '0.62rem',
+                  color: isDailyGoalHit ? '#4ade80' : '#94a3b8',
+                  marginTop: '2px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {isDailyGoalHit ? 'Shift complete' : `$${remainingTodayDollars.toFixed(2)} left`}
               </div>
             </div>
           </div>
 
+          {/* Today's Shift Progress Bar */}
           <div
             style={{
               background: 'rgba(255, 255, 255, 0.03)',
@@ -333,11 +427,10 @@ function BuddyCardContent({
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
-                <Wallet size={11} color={accentColor} />
-                {cycleLabel}: ${activePeriodEarned.toFixed(0)} / ${paycheckGoal.toFixed(0)}
+              <span style={{ fontWeight: 600, color: '#e2e8f0' }}>
+                Today&apos;s Shift · {formatDurationCompact(totalSecondsToday)} / {dailyTargetLabel || `${dailyTargetHours}h`}
               </span>
-              <span style={{ color: '#4ade80', fontWeight: 700 }}>{paycheckPct.toFixed(0)}%</span>
+              <span style={{ color: '#4ade80', fontWeight: 700 }}>{todayPct.toFixed(0)}%</span>
             </div>
 
             <div
@@ -351,33 +444,29 @@ function BuddyCardContent({
             >
               <div
                 style={{
-                  position: 'absolute',
-                  inset: 0,
-                  width: `${projectedPct}%`,
-                  background: 'rgba(56, 189, 248, 0.3)',
-                  transition: 'width 0.3s ease',
-                }}
-              />
-              <div
-                style={{
                   position: 'relative',
                   height: '100%',
-                  width: `${paycheckPct}%`,
-                  background: 'linear-gradient(90deg, #10b981, #38bdf8)',
+                  width: `${todayPct}%`,
+                  background: isSurgeActive
+                    ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
+                    : 'linear-gradient(90deg, #16a34a, #4ade80)',
                   transition: 'width 0.3s ease',
                 }}
               />
             </div>
 
-            {goalHitLabel && (
+            {activeGoalLabel && (
               <div
                 style={{
                   fontSize: '0.62rem',
                   color: '#94a3b8',
                   marginTop: '4px',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
                 }}
               >
-                {goalHitLabel}
+                {activeGoalLabel}
               </div>
             )}
           </div>
@@ -488,12 +577,12 @@ export function FloatingBuddyRenderer({
   buddy,
   totalEarnedToday,
   totalSecondsToday,
-  activePeriodEarned = 0,
-  projectedPaycheck = null,
-  goalHitLabel = '',
-  paycheckGoal = 500,
   dailyGoalDollars = 52.8,
-  cycleLabel = '14d Paycheck',
+  dailyTargetHours = 8,
+  dailyTargetLabel = '8h',
+  remainingTodaySeconds = 0,
+  remainingTodayLabel = '',
+  activeGoalLabel = '',
   isCallActive,
   activeCallType,
   isSurgeActive = false,
@@ -511,12 +600,12 @@ export function FloatingBuddyRenderer({
     onToggleExpand: buddy.toggleExpand,
     totalEarnedToday,
     totalSecondsToday,
-    activePeriodEarned,
-    projectedPaycheck,
-    goalHitLabel,
-    paycheckGoal,
     dailyGoalDollars,
-    cycleLabel,
+    dailyTargetHours,
+    dailyTargetLabel,
+    remainingTodaySeconds,
+    remainingTodayLabel,
+    activeGoalLabel,
     isCallActive,
     activeCallType,
     isSurgeActive,

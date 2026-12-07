@@ -830,6 +830,11 @@ body {
   color: #4ade80;
 }
 
+.goal-badge.today {
+  background: rgba(45, 212, 191, 0.14);
+  color: #2dd4bf;
+}
+
 .goal-badge.projected {
   background: rgba(56, 189, 248, 0.12);
   color: #7dd3fc;

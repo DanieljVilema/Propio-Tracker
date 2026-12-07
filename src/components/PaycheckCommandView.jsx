@@ -42,6 +42,45 @@ function formatHoursMinutes(totalMins) {
   return `${h}h ${m}m`;
 }
 
+function convertZoneHHMMToLocal(hhmm, dateISO, sourceZone) {
+  if (!hhmm || !hhmm.includes(':') || sourceZone === 'local') return hhmm;
+  const iana =
+    sourceZone === 'CST'
+      ? 'America/Chicago'
+      : sourceZone === 'EST'
+        ? 'America/New_York'
+        : null;
+  if (!iana) return hhmm;
+  const [hStr, mStr] = hhmm.split(':');
+  const [y, mo, d] = dateISO.split('-').map((n) => parseInt(n, 10));
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if ([y, mo, d, h, m].some(Number.isNaN)) return hhmm;
+  const guessUtc = Date.UTC(y, mo - 1, d, h, m, 0);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: iana,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(guessUtc));
+  const getP = (type) => parseInt(parts.find((p) => p.type === type)?.value || '0', 10);
+  const zonedAsUtc = Date.UTC(
+    getP('year'),
+    getP('month') - 1,
+    getP('day'),
+    getP('hour') % 24,
+    getP('minute'),
+    0
+  );
+  const actualInstant = new Date(guessUtc + (guessUtc - zonedAsUtc));
+  return `${String(actualInstant.getHours()).padStart(2, '0')}:${String(
+    actualInstant.getMinutes()
+  ).padStart(2, '0')}`;
+}
+
 function getDefaultWindowTimes() {
   const now = new Date();
   const start = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -82,6 +121,7 @@ export function PaycheckCommandView({
   callsToday,
   isCallActive,
   activeCallType,
+  isActiveCallBoosted = false,
   rateWindow,
   rateWindowStatus = 'none', // 'none' | 'scheduled' | 'active' | 'expired'
   onSetRateWindow,
@@ -126,6 +166,9 @@ export function PaycheckCommandView({
   const [winStartDraft, setWinStartDraft] = useState('09:30');
   const [winEndDraft, setWinEndDraft] = useState('10:30');
   const [winRateDraft, setWinRateDraft] = useState(String(settings.surgeRate || 0.14));
+  const [winZoneDraft, setWinZoneDraft] = useState('local'); // 'local' | 'CST' | 'EST'
+  const [winRuleDraft, setWinRuleDraft] = useState('start'); // 'start' | 'split'
+  const [winError, setWinError] = useState('');
 
   const [editingMainGoal, setEditingMainGoal] = useState(false);
   const [mainGoalDraft, setMainGoalDraft] = useState('');
@@ -352,24 +395,41 @@ export function PaycheckCommandView({
   const openRateWindowEditor = () => {
     setSyncPanelLocation(null);
     setShowScheduleEditor(false);
+    setWinError('');
+    setWinZoneDraft('local');
     if (rateWindow && (rateWindowStatus === 'active' || rateWindowStatus === 'scheduled')) {
       setWinStartDraft(rateWindow.startTime);
       setWinEndDraft(rateWindow.endTime);
       setWinRateDraft(String(rateWindow.rate));
+      setWinRuleDraft(rateWindow.rule === 'split' ? 'split' : 'start');
     } else {
       const def = getDefaultWindowTimes();
       setWinStartDraft(def.start);
       setWinEndDraft(def.end);
       setWinRateDraft(String(settings.surgeRate || Number((settings.opiRate * 1.25).toFixed(3))));
+      setWinRuleDraft('start');
     }
     setShowRateWindowForm((v) => !v);
   };
 
+  const resolvedWinStart = convertZoneHHMMToLocal(winStartDraft, todayISO, winZoneDraft);
+  const resolvedWinEnd = convertZoneHHMMToLocal(winEndDraft, todayISO, winZoneDraft);
+
   const saveRateWindow = (e) => {
     e.preventDefault();
     const parsedRate = parseFloat(winRateDraft);
-    if (!winStartDraft || !winEndDraft || isNaN(parsedRate) || parsedRate <= 0) return;
-    onSetRateWindow?.({ startTime: winStartDraft, endTime: winEndDraft, rate: parsedRate });
+    if (!resolvedWinStart || !resolvedWinEnd || isNaN(parsedRate) || parsedRate <= 0) return;
+    if (resolvedWinEnd <= resolvedWinStart) {
+      setWinError('End time must be after start time (check AM / PM).');
+      return;
+    }
+    setWinError('');
+    onSetRateWindow?.({
+      startTime: resolvedWinStart,
+      endTime: resolvedWinEnd,
+      rate: parsedRate,
+      rule: winRuleDraft,
+    });
     setShowRateWindowForm(false);
   };
 
@@ -455,7 +515,7 @@ export function PaycheckCommandView({
           className="card"
           style={{
             borderColor: isCallActive
-              ? isRateWindowLive
+              ? isActiveCallBoosted
                 ? 'rgba(245, 158, 11, 0.55)'
                 : activeCallType === 'VRI'
                   ? 'rgba(167, 139, 250, 0.5)'
@@ -476,9 +536,22 @@ export function PaycheckCommandView({
                     {isRateWindowLive && rateWindow ? (
                       <div className="rate-window-live-pill font-mono">
                         <Zap size={11} />
-                        <span>
-                          ${Number(rateWindow.rate).toFixed(2)}/m until {rateWindow.endTime}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={openRateWindowEditor}
+                          title="Click to edit start/end time or surge rule"
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                            fontSize: 'inherit',
+                            padding: 0,
+                          }}
+                        >
+                          ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
+                        </button>
                         <button
                           type="button"
                           onClick={() => onExtendRateWindow?.(15)}
@@ -549,10 +622,37 @@ export function PaycheckCommandView({
 
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.85rem', flexWrap: 'wrap' }}>
                   <FintechMoney amount={totalEarnedToday} size="3.15rem" />
-                  <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                    <strong style={{ color: '#f8fafc' }}>{formatDurationCompact(totalSecondsToday)}</strong> of{' '}
-                    {snap.activeSimHoursLabel} today
-                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.22rem' }}>
+                    <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                      <strong style={{ color: '#f8fafc' }}>{formatDurationCompact(totalSecondsToday)}</strong> of{' '}
+                      {snap.activeSimHoursLabel} today
+                    </span>
+                    {remainingDollarsToday <= 0.005 && (snap.rawRemainingTodaySeconds || 0) <= 0 ? (
+                      <span
+                        className="font-mono"
+                        style={{ fontSize: '0.8rem', fontWeight: 700, color: '#4ade80' }}
+                      >
+                        ✓ Today&apos;s shift goal complete
+                      </span>
+                    ) : (
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '0.8rem',
+                          color: isCallActive ? '#2dd4bf' : 'var(--text-secondary)',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        <strong style={{ color: isCallActive ? '#2dd4bf' : '#f8fafc' }}>
+                          {isCallActive
+                            ? formatDurationHMS(snap.rawRemainingTodaySeconds || 0)
+                            : snap.rawRemainingTodayHoursLabel || formatDurationCompact(snap.rawRemainingTodaySeconds || 0)}
+                        </strong>{' '}
+                        left ·{' '}
+                        <strong style={{ color: '#f8fafc' }}>${remainingDollarsToday.toFixed(2)}</strong>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div
@@ -569,7 +669,7 @@ export function PaycheckCommandView({
                     style={{
                       height: '100%',
                       width: `${effectiveDailyPct}%`,
-                      background: isRateWindowLive
+                      background: isActiveCallBoosted
                         ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
                         : 'linear-gradient(90deg, #16a34a, #4ade80)',
                       borderRadius: '999px',
@@ -587,12 +687,12 @@ export function PaycheckCommandView({
                       onClick={() => onSwitchActiveCallType(activeCallType === 'OPI' ? 'VRI' : 'OPI')}
                       className="pill-btn font-mono"
                       style={{
-                        background: isRateWindowLive
+                        background: isActiveCallBoosted
                           ? 'rgba(245, 158, 11, 0.16)'
                           : activeCallType === 'VRI'
                             ? 'rgba(167, 139, 250, 0.16)'
                             : 'rgba(34, 197, 94, 0.14)',
-                        borderColor: isRateWindowLive
+                        borderColor: isActiveCallBoosted
                           ? '#f59e0b'
                           : activeCallType === 'VRI'
                             ? '#a78bfa'
@@ -605,6 +705,7 @@ export function PaycheckCommandView({
                     >
                       {activeCallType === 'VRI' ? <Video size={14} /> : <Mic size={14} />}
                       {formatDurationHMS(durationSeconds)} · +${currentSessionEarnings.toFixed(2)}
+                      {isActiveCallBoosted ? ' ⚡' : ''}
                     </button>
                     <button
                       type="button"
@@ -677,16 +778,6 @@ export function PaycheckCommandView({
                     )}
                   </>
                 )}
-
-                {!isCallActive && remainingDollarsToday > 0 && (
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    ${remainingDollarsToday.toFixed(2)}
-                    {snap.rawRemainingTodayHours > 0 && snap.rawRemainingTodayHoursLabel
-                      ? ` (${snap.rawRemainingTodayHoursLabel})`
-                      : ''}{' '}
-                    left for today&apos;s shift
-                  </span>
-                )}
               </div>
             </div>
 
@@ -752,7 +843,7 @@ export function PaycheckCommandView({
           {showRateWindowForm && (
             <form onSubmit={saveRateWindow} className="rate-window-form">
               <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                <strong style={{ color: '#fbbf24' }}>Temporary Rate Window</strong> — applies only between these times today (auto-resets to ${settings.opiRate}/m after):
+                <strong style={{ color: '#fbbf24' }}>Temporary Rate Window</strong> — auto-resets to ${settings.opiRate}/m after it ends:
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
                 <label htmlFor="rate-win-start" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
@@ -763,7 +854,10 @@ export function PaycheckCommandView({
                   name="rateWindowStart"
                   type="time"
                   value={winStartDraft}
-                  onChange={(e) => setWinStartDraft(e.target.value)}
+                  onChange={(e) => {
+                    setWinStartDraft(e.target.value);
+                    setWinError('');
+                  }}
                   className="input font-mono"
                   style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
                   required
@@ -776,11 +870,31 @@ export function PaycheckCommandView({
                   name="rateWindowEnd"
                   type="time"
                   value={winEndDraft}
-                  onChange={(e) => setWinEndDraft(e.target.value)}
+                  onChange={(e) => {
+                    setWinEndDraft(e.target.value);
+                    setWinError('');
+                  }}
                   className="input font-mono"
                   style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
                   required
                 />
+                <label htmlFor="rate-win-tz" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  TZ
+                </label>
+                <select
+                  id="rate-win-tz"
+                  value={winZoneDraft}
+                  onChange={(e) => {
+                    setWinZoneDraft(e.target.value);
+                    setWinError('');
+                  }}
+                  className="input font-mono"
+                  style={{ width: '88px', padding: '0.32rem 0.45rem', fontSize: '0.78rem' }}
+                >
+                  <option value="local">Local</option>
+                  <option value="CST">CST</option>
+                  <option value="EST">EST</option>
+                </select>
                 <label htmlFor="rate-win-val" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   $/min
                 </label>
@@ -808,6 +922,50 @@ export function PaycheckCommandView({
                   <X size={14} />
                 </button>
               </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.65rem',
+                  flexWrap: 'wrap',
+                  fontSize: '0.74rem',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <span>Billing rule:</span>
+                  <button
+                    type="button"
+                    onClick={() => setWinRuleDraft('start')}
+                    className={`preset-chip ${winRuleDraft === 'start' ? 'active' : ''}`}
+                    title="Calls started inside the window earn surge for 100% of their duration"
+                  >
+                    Start-time (Full call)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWinRuleDraft('split')}
+                    className={`preset-chip ${winRuleDraft === 'split' ? 'active' : ''}`}
+                    title="Only minutes overlapping the window earn surge"
+                  >
+                    Split overlap
+                  </button>
+                </div>
+
+                {winZoneDraft !== 'local' && resolvedWinStart && resolvedWinEnd && (
+                  <span className="font-mono" style={{ color: '#38bdf8' }}>
+                    Local time: {resolvedWinStart}–{resolvedWinEnd}
+                  </span>
+                )}
+              </div>
+
+              {winError && (
+                <div style={{ fontSize: '0.75rem', color: '#f87171', fontWeight: 600 }}>
+                  {winError}
+                </div>
+              )}
             </form>
           )}
 

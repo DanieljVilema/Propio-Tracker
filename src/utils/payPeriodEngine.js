@@ -264,7 +264,9 @@ export function computePayPeriodSnapshot({
 
   // Map categorized sub-goals sequentially along the paycheck runway
   let runningTarget = 0;
+  let remPrior = Math.max(0, priorCycleEarned);
   let remEarned = Math.max(0, periodEarnedSoFar);
+  let remWithToday = Math.max(0, periodEarnedSoFar + unroundedRestOfTodayDollars);
   let remProjected = Math.max(0, projectedPaycheck);
 
   const goalMilestones = (Array.isArray(goals) ? goals : []).map((g) => {
@@ -272,15 +274,25 @@ export function computePayPeriodSnapshot({
     const category = g.category || 'personal';
     runningTarget += cost;
 
+    const priorFundedAmount = Math.max(0, Math.min(remPrior, cost));
+    remPrior = Math.max(0, remPrior - priorFundedAmount);
+
     const earnedAmount = Math.max(0, Math.min(remEarned, cost));
     remEarned = Math.max(0, remEarned - earnedAmount);
+
+    const todayFundedAmount = Math.max(0, earnedAmount - priorFundedAmount);
+
+    const withTodayAmount = Math.max(0, Math.min(remWithToday, cost));
+    remWithToday = Math.max(0, remWithToday - withTodayAmount);
 
     const projectedAmount = Math.max(0, Math.min(remProjected, cost));
     remProjected = Math.max(0, remProjected - projectedAmount);
 
     const earnedPct = cost > 0 ? Math.min(100, (earnedAmount / cost) * 100) : 100;
+    const withTodayPct = cost > 0 ? Math.min(100, (withTodayAmount / cost) * 100) : 100;
     const projectedPct = cost > 0 ? Math.min(100, (projectedAmount / cost) * 100) : 100;
     const isFunded = cost > 0 && earnedAmount >= cost - 0.005;
+    const finishesToday = !isFunded && cost > 0 && withTodayAmount >= cost - 0.005;
     const willUnlock = cost > 0 && projectedAmount >= cost - 0.005;
 
     const unlockIdx = trajectory.findIndex((pt) => pt.plan >= runningTarget - 0.005);
@@ -296,10 +308,14 @@ export function computePayPeriodSnapshot({
       cumulativeTarget: Number(runningTarget.toFixed(2)),
       runwayPct: safeGoal > 0 ? Math.min(100, (runningTarget / safeGoal) * 100) : 0,
       earnedAmount: Number(earnedAmount.toFixed(2)),
+      todayFundedAmount: Number(todayFundedAmount.toFixed(2)),
+      withTodayAmount: Number(withTodayAmount.toFixed(2)),
       projectedAmount: Number(projectedAmount.toFixed(2)),
       earnedPct,
+      withTodayPct,
       projectedPct,
       isFunded,
+      finishesToday,
       willUnlock,
       unlockIdx,
       unlockLabel: unlockIdx >= 0 ? trajectory[unlockIdx].shortDateWithDay : null,
@@ -345,6 +361,7 @@ export function computePayPeriodSnapshot({
     canReachGoalCapacity,
     includeRestOfToday,
     rawRemainingTodayHours: Number(unroundedRemainingTodayHours.toFixed(2)),
+    rawRemainingTodaySeconds: Math.max(0, Math.round(unroundedRemainingTodayHours * 3600)),
     rawRemainingTodayHoursLabel: formatHoursClean(unroundedRemainingTodayHours),
     restOfTodayHours,
     restOfTodayHoursLabel: formatHoursClean(unroundedRestOfTodayHours),

@@ -70,9 +70,11 @@ function getRateWindowState(rateWindow, nowMs, todayISO) {
 }
 
 /**
- * Exact split-rate call earnings: if a call overlaps a scheduled Rate Window
- * (e.g. 09:30–10:30 at $0.15/m), only the overlapping seconds are billed at the
- * boosted rate and the rest at the standard base rate.
+ * Computes call earnings with an optional scheduled Rate Window.
+ * - Default ('start'): All-or-nothing by call start time — if the call starts
+ *   inside the window, 100% of its duration is billed at the boosted rate (even
+ *   if it finishes after the window ends), matching real interpreter statements.
+ * - Optional ('split'): Only the exact overlapping seconds are billed at boostRate.
  */
 function computeSplitCallEarnings(startMs, endMs, baseRate, rateWindow, todayISO) {
   const safeEnd = Math.max(startMs, endMs);
@@ -85,11 +87,23 @@ function computeSplitCallEarnings(startMs, endMs, baseRate, rateWindow, todayISO
   if (!wStart || !wEnd || wEnd <= wStart) {
     return { earnings: (totalSec / 60) * baseRate, boostedSec: 0, effectiveRate: baseRate };
   }
+  const boostRate = Number(rateWindow.rate || baseRate);
+  const rule = rateWindow.rule || 'start';
+
+  if (rule === 'start') {
+    const qualifies = startMs >= wStart && startMs < wEnd;
+    const appliedRate = qualifies ? boostRate : baseRate;
+    return {
+      earnings: (totalSec / 60) * appliedRate,
+      boostedSec: qualifies ? totalSec : 0,
+      effectiveRate: appliedRate,
+    };
+  }
+
   const overlapStart = Math.max(startMs, wStart);
   const overlapEnd = Math.min(safeEnd, wEnd);
   const boostedSec = Math.max(0, (overlapEnd - overlapStart) / 1000);
   const normalSec = Math.max(0, totalSec - boostedSec);
-  const boostRate = Number(rateWindow.rate || baseRate);
   const earnings = (normalSec / 60) * baseRate + (boostedSec / 60) * boostRate;
   const effectiveRate = totalSec > 0 ? (earnings / totalSec) * 60 : baseRate;
   return { earnings, boostedSec, effectiveRate };
@@ -893,12 +907,13 @@ export default function App() {
   }, []);
 
   const handleSetRateWindow = useCallback(
-    ({ startTime, endTime, rate }) => {
+    ({ startTime, endTime, rate, rule = 'start' }) => {
       setRateWindow({
         dateISO: todayISO,
         startTime,
         endTime,
         rate: Math.max(0.01, Number(rate) || settings.surgeRate || settings.opiRate),
+        rule: rule === 'split' ? 'split' : 'start',
       });
       setClockMs(Date.now());
     },
@@ -1041,6 +1056,19 @@ export default function App() {
   const activeTodayTargetHours =
     payPeriodSnap.activeSimHours || Math.max(1, Number(settings.shiftTargetHours || 8));
   const dailyGoalDollars = Number((activeTodayTargetHours * 60 * settings.opiRate).toFixed(2));
+  const isActiveCallBoosted = useMemo(() => {
+    if (!isCallActive || !activeCallStartMs || !rateWindow || rateWindow.dateISO !== todayISO) {
+      return false;
+    }
+    const { boostedSec } = computeSplitCallEarnings(
+      activeCallStartMs,
+      Math.max(activeCallStartMs, clockMs || Date.now()),
+      getBaseRate(activeCallType),
+      rateWindow,
+      todayISO
+    );
+    return boostedSec > 0;
+  }, [isCallActive, activeCallStartMs, rateWindow, todayISO, clockMs, getBaseRate, activeCallType]);
   const hasCustomProjection =
     activePlannedFutureDays !== null ||
     simHoursPerDay !== null ||
@@ -1258,6 +1286,7 @@ export default function App() {
           callsToday={activeCallsToday}
           isCallActive={isCallActive}
           activeCallType={activeCallType}
+          isActiveCallBoosted={isActiveCallBoosted}
           rateWindow={rateWindow}
           rateWindowStatus={rateWindowInfo.status}
           onSetRateWindow={handleSetRateWindow}
@@ -1345,22 +1374,19 @@ export default function App() {
         totalEarnedToday={totalEarnedToday}
         totalSecondsToday={totalSecondsToday}
         activePeriodEarned={activePeriodEarned}
-        projectedPaycheck={payPeriodSnap.projectedPaycheck}
-        goalHitLabel={
-          payPeriodSnap.activeGoal
-            ? `Funding ${payPeriodSnap.activeGoal.name} ($${payPeriodSnap.activeGoal.remainingDollars.toFixed(0)} left)`
-            : payPeriodSnap.goalHit.alreadyHit
-              ? `Goal $${Math.round(effectivePaycheckGoal)} reached`
-              : payPeriodSnap.goalHit.reached
-                ? `Hits $${Math.round(effectivePaycheckGoal)} on ${payPeriodSnap.goalHit.label}`
-                : `$${payPeriodSnap.goalHit.shortfall.toFixed(0)} short (${payPeriodSnap.hoursPerDayLabel}/day)`
-        }
-        paycheckGoal={effectivePaycheckGoal}
         dailyGoalDollars={dailyGoalDollars}
-        cycleLabel={settings.payCycleMode === 'monthly' ? 'Month' : '14d Goal'}
+        dailyTargetHours={activeTodayTargetHours}
+        dailyTargetLabel={payPeriodSnap.activeSimHoursLabel}
+        remainingTodaySeconds={payPeriodSnap.rawRemainingTodaySeconds}
+        remainingTodayLabel={payPeriodSnap.rawRemainingTodayHoursLabel}
+        activeGoalLabel={
+          payPeriodSnap.activeGoal
+            ? `Funding ${payPeriodSnap.activeGoal.name} · $${payPeriodSnap.activeGoal.remainingDollars.toFixed(2)} left`
+            : ''
+        }
         isCallActive={isCallActive}
         activeCallType={activeCallType}
-        isSurgeActive={isRateWindowLive}
+        isSurgeActive={isActiveCallBoosted}
         durationSeconds={durationSeconds}
         currentSessionEarnings={currentSessionEarnings}
         verifyingCall={verifyingCall}
