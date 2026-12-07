@@ -195,6 +195,10 @@ export default function App() {
   const [localDailyHistory, setLocalDailyHistory] = useState(() =>
     loadJson('propio_local_daily_v2', {})
   );
+  // Persistent 30-day individual call archive: { [YYYY-MM-DD]: Array<Call> }
+  const [callHistoryByDate, setCallHistoryByDate] = useState(() =>
+    loadJson('propio_call_history_v2', {})
+  );
 
   // --- Active Live Call State ---
   const [isCallActive, setIsCallActive] = useState(false);
@@ -344,6 +348,22 @@ export default function App() {
         },
       };
       localStorage.setItem('propio_local_daily_v2', JSON.stringify(next));
+      return next;
+    });
+
+    setCallHistoryByDate((prev) => {
+      const next = { ...prev };
+      if (callsToday.length > 0) {
+        next[todayISO] = callsToday;
+      } else {
+        delete next[todayISO];
+      }
+      const sortedDates = Object.keys(next).sort();
+      while (sortedDates.length > 30) {
+        const oldest = sortedDates.shift();
+        if (oldest && oldest !== todayISO) delete next[oldest];
+      }
+      localStorage.setItem('propio_call_history_v2', JSON.stringify(next));
       return next;
     });
   }, [todayISO, callsToday, manualAdjustment, manualSecondsAdj, completedStatsToday]);
@@ -679,6 +699,17 @@ export default function App() {
     if (user) syncUserPreferences(user, { goals: updated, settings });
   };
 
+  const handleMoveGoal = (id, direction) => {
+    const idx = goals.findIndex((g) => g.id === id);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= goals.length) return;
+    const updated = [...goals];
+    const [item] = updated.splice(idx, 1);
+    updated.splice(targetIdx, 0, item);
+    setGoals(updated);
+    if (user) syncUserPreferences(user, { goals: updated, settings });
+  };
+
   const handleUpdateSettings = (partialOrFull) => {
     const merged = { ...settings, ...partialOrFull };
     setSettings(merged);
@@ -958,6 +989,7 @@ export default function App() {
           localDailyHistory={localDailyHistory}
           payPeriodSnap={payPeriodSnap}
           callsToday={callsToday}
+          callHistoryByDate={callHistoryByDate}
           isCallActive={isCallActive}
           activeCallType={activeCallType}
           isActiveCallBoosted={isActiveCallBoosted}
@@ -988,6 +1020,7 @@ export default function App() {
           onDeleteLoggedCall={handleDeleteLoggedCall}
           onAddGoal={handleAddGoal}
           onEditGoal={handleEditGoal}
+          onMoveGoal={handleMoveGoal}
           onDeleteGoal={handleDeleteGoal}
           simHoursPerDay={simHoursPerDay}
           isAutoFitGoal={isAutoFitGoal}

@@ -78,7 +78,7 @@ export function BridgeSetupModal({
                 {!isAutoArmed
                   ? '⏸️ Auto-Tracking Paused — Calls will not auto-start'
                   : isExtConnected
-                    ? `✅ Edge Auto-Sensor Connected (${bridgeInfo?.version || 'v1.0'}) — Watching portal URL-bar mic/cam state`
+                    ? `✅ Edge Auto-Sensor Connected (${bridgeInfo?.version || 'v1.0.3'}) — Auto-tracking OPI & VRI calls (safe on holds & mute)`
                     : `✅ Windows Local Bridge Connected (${bridgeInfo?.version || 'v2.0'})`}
               </div>
               {onToggleAutoArmed && (
@@ -146,8 +146,8 @@ export function BridgeSetupModal({
             }}
           >
             <li>
-              <strong style={{ color: '#f8fafc' }}>Matches your URL-bar mic/cam icon:</strong>{' '}
-              Auto-starts on call connect and stops the instant the call disconnects.
+              <strong style={{ color: '#f8fafc' }}>Syncs to your portal call timer:</strong>{' '}
+              Auto-starts when a call connects, aligns to the exact second, and stops cleanly on hangup.
             </li>
             <li>
               <strong style={{ color: '#f8fafc' }}>Safe on silent holds &amp; mute:</strong>{' '}
@@ -160,7 +160,7 @@ export function BridgeSetupModal({
           </ul>
 
           {edgeStoreUrl ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
               <a
                 href={edgeStoreUrl}
                 target="_blank"
@@ -170,14 +170,21 @@ export function BridgeSetupModal({
               >
                 <ExternalLink size={15} /> Get Extension on Microsoft Edge Add-ons
               </a>
-              <a
-                href="/propio-edge-extension.zip"
-                download="interpreter-auto-call-sensor.zip"
-                className="ghost-action"
-                style={{ justifyContent: 'center', fontSize: '0.76rem' }}
-              >
-                <Download size={13} /> Or download latest unpacked .zip package
-              </a>
+              <details style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                <summary style={{ cursor: 'pointer', listStyle: 'none', textAlign: 'center' }}>
+                  Need manual install? Download unpacked .zip ▾
+                </summary>
+                <div style={{ marginTop: '0.45rem', textAlign: 'center' }}>
+                  <a
+                    href="/propio-edge-extension.zip"
+                    download="interpreter-auto-call-sensor.zip"
+                    className="ghost-action"
+                    style={{ justifyContent: 'center', fontSize: '0.75rem' }}
+                  >
+                    <Download size={13} /> Download latest .zip (v1.0.3)
+                  </a>
+                </div>
+              </details>
             </div>
           ) : (
             <>

@@ -120,6 +120,7 @@ export function PaycheckCommandView({
   localDailyHistory,
   payPeriodSnap,
   callsToday,
+  callHistoryByDate = {},
   isCallActive,
   activeCallType,
   isActiveCallBoosted = false,
@@ -151,6 +152,7 @@ export function PaycheckCommandView({
   onDeleteLoggedCall,
   onAddGoal,
   onEditGoal,
+  onMoveGoal,
   onDeleteGoal,
   simHoursPerDay,
   isAutoFitGoal = false,
@@ -179,6 +181,7 @@ export function PaycheckCommandView({
   const [mainGoalDraft, setMainGoalDraft] = useState('');
 
   const [showCallsDrawer, setShowCallsDrawer] = useState(false);
+  const [selectedLogDateISO, setSelectedLogDateISO] = useState(todayISO);
   const [showScheduleEditor, setShowScheduleEditor] = useState(false);
   const [showPacePlanner, setShowPacePlanner] = useState(false);
   const [cycleStartDraft, setCycleStartDraft] = useState('');
@@ -471,10 +474,29 @@ export function PaycheckCommandView({
     setEditingMainGoal(false);
   };
 
+  const archivedDates = Object.keys(callHistoryByDate || {})
+    .filter((d) => d !== todayISO && Array.isArray(callHistoryByDate[d]) && callHistoryByDate[d].length > 0)
+    .sort()
+    .reverse();
+  const activeLogDateISO =
+    selectedLogDateISO === todayISO || archivedDates.includes(selectedLogDateISO)
+      ? selectedLogDateISO
+      : todayISO;
+  const displayedCalls =
+    activeLogDateISO === todayISO
+      ? callsToday
+      : Array.isArray(callHistoryByDate?.[activeLogDateISO])
+        ? callHistoryByDate[activeLogDateISO]
+        : [];
+  const displayedCallsSeconds =
+    activeLogDateISO === todayISO
+      ? totalSecondsToday
+      : displayedCalls.reduce((sum, c) => sum + Number(c.durationSec || 0), 0);
+
   const exportCsv = () => {
-    if (!callsToday.length) return;
+    if (!displayedCalls.length) return;
     const header = 'Start,End,Type,Boosted,Seconds,Duration,Rate,Earnings\n';
-    const rows = callsToday
+    const rows = displayedCalls
       .map((c) => {
         const st = new Date(c.startTimeMs).toLocaleTimeString();
         const et = new Date(c.endTimeMs).toLocaleTimeString();
@@ -487,7 +509,7 @@ export function PaycheckCommandView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `shift-calls-${todayISO}.csv`;
+    a.download = `shift-calls-${activeLogDateISO}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -617,9 +639,13 @@ export function PaycheckCommandView({
                             fontFamily: 'inherit',
                             fontSize: 'inherit',
                             padding: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
                           }}
                         >
                           ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
+                          <Pencil size={10} style={{ opacity: 0.78 }} />
                         </button>
                         <button
                           type="button"
@@ -652,9 +678,22 @@ export function PaycheckCommandView({
                         <button
                           type="button"
                           onClick={openRateWindowEditor}
-                          style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', padding: 0 }}
+                          title="Click to edit scheduled surge hours"
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                            fontSize: 'inherit',
+                            padding: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
                         >
                           ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
+                          <Pencil size={10} style={{ opacity: 0.78 }} />
                         </button>
                         <button
                           type="button"
@@ -1099,12 +1138,9 @@ export function PaycheckCommandView({
         </div>
 
         <section className="card">
-          {/* Card Header: Cycle Period + 14d/Month switch */}
+          {/* Row 1: Cycle Period + 14-Day / Monthly Switch */}
           <div className="flex-between" style={{ marginBottom: '1.1rem', gap: '0.6rem', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <span className="section-label">
-                {cycleMode === 'monthly' ? 'Monthly Goal (2 Cycles)' : '14-Day Goal'}
-              </span>
               <button
                 type="button"
                 onClick={openScheduleEditor}
@@ -1112,8 +1148,8 @@ export function PaycheckCommandView({
                 title="Click to adjust your 14-day pay cycle start date"
               >
                 <Calendar size={12} />
-                <span>Cycle: {snap.periodLabel}</span>
-                <span style={{ opacity: 0.7, fontSize: '0.72rem' }}>· Change</span>
+                <span>{snap.periodLabel}</span>
+                <span style={{ opacity: 0.72, fontSize: '0.72rem' }}>· Change</span>
               </button>
               <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 ·{' '}
@@ -1123,34 +1159,21 @@ export function PaycheckCommandView({
               </span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              {hasCustomProjection && onResetProjection && (
-                <button
-                  type="button"
-                  onClick={onResetProjection}
-                  className="ghost-action"
-                  style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                  title="Reset hours slider, days stepper, and today toggle"
-                >
-                  <RotateCcw size={12} /> Reset
-                </button>
-              )}
-              <div className="segmented">
-                <button
-                  type="button"
-                  className={`segmented-btn ${cycleMode === 'biweekly' ? 'active' : ''}`}
-                  onClick={() => onUpdateSettings({ payCycleMode: 'biweekly' })}
-                >
-                  14-Day
-                </button>
-                <button
-                  type="button"
-                  className={`segmented-btn ${cycleMode === 'monthly' ? 'active' : ''}`}
-                  onClick={() => onUpdateSettings({ payCycleMode: 'monthly' })}
-                >
-                  Monthly
-                </button>
-              </div>
+            <div className="segmented">
+              <button
+                type="button"
+                className={`segmented-btn ${cycleMode === 'biweekly' ? 'active' : ''}`}
+                onClick={() => onUpdateSettings({ payCycleMode: 'biweekly' })}
+              >
+                14-Day
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${cycleMode === 'monthly' ? 'active' : ''}`}
+                onClick={() => onUpdateSettings({ payCycleMode: 'monthly' })}
+              >
+                Monthly
+              </button>
             </div>
           </div>
 
@@ -1396,109 +1419,76 @@ export function PaycheckCommandView({
               )}
             </div>
 
-            {/* Explicit 3-Part Math Equation — Matching Exact Bar Colors */}
-            <div className="equation-strip">
-              <span className="equation-item">
-                <span className="equation-dot" style={{ background: '#22c55e' }} />
-                <strong className="font-mono" style={{ color: '#4ade80' }}>
-                  ${snap.periodEarnedSoFar.toFixed(0)}
-                </strong>{' '}
-                earned
-              </span>
+            {/* Row 4: Single Unified Legend + Adjust Pace Trigger */}
+            <div
+              className="flex-between"
+              style={{ marginTop: '0.8rem', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <div className="equation-strip" style={{ marginTop: 0 }}>
+                <span className="equation-item">
+                  <span className="equation-dot" style={{ background: '#22c55e' }} />
+                  <strong className="font-mono" style={{ color: '#4ade80' }}>
+                    ${snap.periodEarnedSoFar.toFixed(0)}
+                  </strong>{' '}
+                  earned
+                </span>
 
-              <span className="equation-op">+</span>
+                <span className="equation-op">·</span>
 
-              <span className="equation-item" style={{ opacity: snap.includeRestOfToday ? 1 : 0.5 }}>
-                <span className="equation-dot" style={{ background: '#38bdf8' }} />
-                <strong className="font-mono" style={{ color: snap.includeRestOfToday ? '#38bdf8' : 'var(--text-muted)' }}>
-                  +${snap.restOfTodayDollars.toFixed(0)}
-                </strong>{' '}
-                {snap.includeRestOfToday
-                  ? snap.restOfTodayHours > 0
-                    ? `rest of today (${snap.restOfTodayHoursLabel})`
-                    : 'today (shift full)'
-                  : 'today (done)'}
-              </span>
+                <span className="equation-item" style={{ opacity: snap.includeRestOfToday ? 1 : 0.5 }}>
+                  <span className="equation-dot" style={{ background: '#38bdf8' }} />
+                  <strong className="font-mono" style={{ color: snap.includeRestOfToday ? '#38bdf8' : 'var(--text-muted)' }}>
+                    +${snap.restOfTodayDollars.toFixed(0)}
+                  </strong>{' '}
+                  {snap.includeRestOfToday ? 'today' : 'today off'}
+                </span>
 
-              <span className="equation-op">+</span>
+                <span className="equation-op">·</span>
 
-              <span className="equation-item">
-                <span className="equation-dot" style={{ background: '#94a3b8' }} />
-                <strong className="font-mono" style={{ color: '#cbd5e1' }}>
-                  +${snap.futureDaysDollars.toFixed(0)}
-                </strong>{' '}
-                future ({snap.activePlannedDays}d × {snap.activeSimHoursLabel})
-              </span>
+                <span className="equation-item">
+                  <span className="equation-dot" style={{ background: '#94a3b8' }} />
+                  <strong className="font-mono" style={{ color: '#cbd5e1' }}>
+                    +${snap.futureDaysDollars.toFixed(0)}
+                  </strong>{' '}
+                  future ({snap.activePlannedDays}d × {snap.activeSimHoursLabel})
+                </span>
 
-              <span className="equation-op">=</span>
-
-              <span className="equation-total">
-                <strong className="font-mono" style={{ color: '#f8fafc' }}>
-                  ${snap.projectedPaycheck.toFixed(0)}
-                </strong>{' '}
-                projected
-              </span>
-            </div>
-          </div>
-
-          {/* Compact Plan Summary Bar + Collapsible Pace Simulator */}
-          <div
-            className="flex-between"
-            style={{
-              paddingTop: '0.85rem',
-              borderTop: '1px solid var(--border-subtle)',
-              gap: '0.65rem',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              <span>
-                Plan:{' '}
-                <strong className="font-mono" style={{ color: isAutoFitGoal ? '#4ade80' : '#f8fafc' }}>
-                  {snap.activeSimHoursLabel}/day
-                </strong>
-                {' · '}
-                <strong className="font-mono" style={{ color: '#f8fafc' }}>
-                  {snap.activePlannedDays}
-                </strong>{' '}
-                future {snap.activePlannedDays === 1 ? 'workday' : 'workdays'}
-                {!includeRestOfToday ? ' · today off' : ''}
-              </span>
-              {isAutoFitGoal && !snap.isAutoFitCapped && (
-                <span className="goal-badge funded">Auto-Fit</span>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-              {!snap.goalHit.alreadyHit &&
-                !snap.goalHit.reached &&
-                !isAutoFitGoal &&
-                snap.canReachGoalCapacity &&
-                snap.exactHoursPerDayToHitGoal > 0 && (
-                  <button
-                    type="button"
-                    onClick={onEnableAutoFit}
-                    className="inline-action-btn emerald"
-                    title="Automatically set daily hours needed to hit your paycheck goal"
-                  >
-                    <Zap size={12} /> Auto-Fit ({snap.hoursPerDayLabel}/day)
-                  </button>
+                {isAutoFitGoal && !snap.isAutoFitCapped && (
+                  <span className="goal-badge funded">Auto-Fit</span>
                 )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowPacePlanner((v) => !v)}
-                className={`ghost-action ${showPacePlanner ? 'active' : ''}`}
-                style={{ fontSize: '0.76rem', padding: '0.32rem 0.68rem' }}
-              >
-                {showPacePlanner ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                {showPacePlanner ? 'Hide Pace' : 'Adjust Pace'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                {!snap.goalHit.alreadyHit &&
+                  !snap.goalHit.reached &&
+                  !isAutoFitGoal &&
+                  snap.canReachGoalCapacity &&
+                  snap.exactHoursPerDayToHitGoal > 0 && (
+                    <button
+                      type="button"
+                      onClick={onEnableAutoFit}
+                      className="inline-action-btn emerald"
+                      title="Automatically set daily hours needed to hit your paycheck goal"
+                    >
+                      <Zap size={12} /> Auto-Fit ({snap.hoursPerDayLabel}/day)
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowPacePlanner((v) => !v)}
+                  className={`ghost-action ${showPacePlanner ? 'active' : ''}`}
+                  style={{ fontSize: '0.76rem', padding: '0.32rem 0.68rem' }}
+                >
+                  {showPacePlanner ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  {showPacePlanner ? 'Hide Pace' : 'Adjust Pace'}
+                </button>
+              </div>
             </div>
           </div>
 
           {showPacePlanner && (
-            <div className="pace-box" style={{ marginTop: '0.85rem' }}>
+            <div className="pace-box" style={{ marginTop: '0.9rem' }}>
             <div className="pace-grid">
               {/* Control 1: Hours per Workday */}
               <div>
@@ -1627,21 +1617,35 @@ export function PaycheckCommandView({
                 )}
               </div>
 
-              <div className="segmented">
-                <button
-                  type="button"
-                  onClick={() => onToggleIncludeRestOfToday?.(true)}
-                  className={`segmented-btn ${includeRestOfToday ? 'active' : ''}`}
-                >
-                  Include rest of today
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleIncludeRestOfToday?.(false)}
-                  className={`segmented-btn ${!includeRestOfToday ? 'active' : ''}`}
-                >
-                  Done for today
-                </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    onClick={() => onToggleIncludeRestOfToday?.(true)}
+                    className={`segmented-btn ${includeRestOfToday ? 'active' : ''}`}
+                  >
+                    Include rest of today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleIncludeRestOfToday?.(false)}
+                    className={`segmented-btn ${!includeRestOfToday ? 'active' : ''}`}
+                  >
+                    Done for today
+                  </button>
+                </div>
+
+                {hasCustomProjection && onResetProjection && (
+                  <button
+                    type="button"
+                    onClick={onResetProjection}
+                    className="ghost-action"
+                    style={{ fontSize: '0.74rem', padding: '0.3rem 0.6rem' }}
+                    title="Reset daily hours slider, workdays stepper, and Auto-Fit (does not change your earnings)"
+                  >
+                    <RotateCcw size={12} /> Reset Pace
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1668,13 +1672,14 @@ export function PaycheckCommandView({
           isCallActive={isCallActive}
           onAddGoal={onAddGoal}
           onEditGoal={onEditGoal}
+          onMoveGoal={onMoveGoal}
           onDeleteGoal={onDeleteGoal}
           onSyncMainGoal={onSetCycleGoal}
         />
       </div>
 
       {/* =========================================================
-          ZONE 04: QUIET COLLAPSIBLE CALL LOG FOOTER
+          ZONE 04: QUIET COLLAPSIBLE CALL LOG FOOTER (WITH PAST DAYS)
          ========================================================= */}
       <div className="zone-block">
         <section className="card" style={{ padding: '0.9rem 1.35rem' }}>
@@ -1683,27 +1688,29 @@ export function PaycheckCommandView({
               type="button"
               onClick={() => setShowCallsDrawer((v) => !v)}
               className="ghost-action"
-              style={{ padding: '0.2rem 0.35rem', color: '#e2e8f0', fontWeight: 600 }}
+              style={{ padding: '0.32rem 0.68rem', color: '#e2e8f0', fontWeight: 600 }}
             >
               {showCallsDrawer ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-              Today&apos;s Calls ({callsToday.length})
-              {callsToday.length > 0 ? (
+              {activeLogDateISO === todayISO
+                ? `Today's Calls (${displayedCalls.length})`
+                : `Calls · ${formatDate(parseLocalISO(activeLogDateISO) || new Date())} (${displayedCalls.length})`}
+              {displayedCalls.length > 0 ? (
                 <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
-                  · {formatDurationCompact(totalSecondsToday)}
+                  · {formatDurationCompact(displayedCallsSeconds)}
                 </span>
               ) : (
                 <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.75rem' }}>
-                  · Individual calls logged today · exportable to CSV
+                  · Call log &amp; CSV export
                 </span>
               )}
             </button>
 
-            {callsToday.length > 0 && (
+            {displayedCalls.length > 0 && (
               <button
                 type="button"
                 onClick={exportCsv}
                 className="ghost-action"
-                style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }}
+                style={{ padding: '0.32rem 0.68rem', fontSize: '0.76rem' }}
               >
                 <Download size={13} /> Export CSV
               </button>
@@ -1712,13 +1719,41 @@ export function PaycheckCommandView({
 
           {showCallsDrawer && (
             <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
-              {callsToday.length === 0 ? (
+              {archivedDates.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Day:</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLogDateISO(todayISO)}
+                    className={`preset-chip ${activeLogDateISO === todayISO ? 'active' : ''}`}
+                  >
+                    Today ({callsToday.length})
+                  </button>
+                  {archivedDates.slice(0, 10).map((iso) => {
+                    const dt = parseLocalISO(iso);
+                    const label = dt ? formatDate(dt) : iso;
+                    const count = callHistoryByDate[iso]?.length || 0;
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        onClick={() => setSelectedLogDateISO(iso)}
+                        className={`preset-chip ${activeLogDateISO === iso ? 'active' : ''}`}
+                      >
+                        {label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {displayedCalls.length === 0 ? (
                 <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  No completed calls logged yet today.
+                  No completed calls logged yet for this day.
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  {[...callsToday].reverse().map((c) => (
+                  {[...displayedCalls].reverse().map((c) => (
                     <div
                       key={c.id}
                       className="flex-between font-mono"
@@ -1750,16 +1785,18 @@ export function PaycheckCommandView({
 
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
                         <span style={{ color: '#4ade80', fontWeight: 600 }}>+${c.earnings.toFixed(2)}</span>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteLoggedCall(c.id)}
-                          className="goal-delete-btn"
-                          style={{ opacity: 0.55 }}
-                          aria-label="Delete call"
-                          title="Delete call"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {activeLogDateISO === todayISO && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteLoggedCall(c.id)}
+                            className="goal-delete-btn"
+                            style={{ opacity: 0.55 }}
+                            aria-label="Delete call"
+                            title="Delete call"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}

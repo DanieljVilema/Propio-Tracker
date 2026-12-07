@@ -5,6 +5,8 @@ import {
   Plus,
   Pencil,
   X,
+  ArrowUp,
+  ArrowDown,
   Receipt,
   PiggyBank,
   ShoppingBag,
@@ -23,7 +25,16 @@ function getCategoryMeta(catId) {
   return GOAL_CATEGORIES.find((c) => c.id === catId) || GOAL_CATEGORIES[2];
 }
 
-function GoalItemRow({ goal, isActiveGoal, isCallActive, onEditGoal, onDeleteGoal }) {
+function GoalItemRow({
+  goal,
+  index,
+  totalGoals,
+  isActiveGoal,
+  isCallActive,
+  onEditGoal,
+  onMoveGoal,
+  onDeleteGoal,
+}) {
   const barTrackRef = useRef(null);
   const prevAmountRef = useRef(goal.earnedAmount);
   const [editing, setEditing] = useState(false);
@@ -190,13 +201,40 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onEditGoal, onDeleteGoa
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
-          <span className="font-mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
+          <span className="font-mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginRight: '0.15rem' }}>
             <strong style={{ color: goal.isFunded ? '#4ade80' : '#f8fafc' }}>
               {earnedDisplay}
             </strong>{' '}
             / ${goal.cost.toFixed(0)}
           </span>
+
+          {onMoveGoal && totalGoals > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => onMoveGoal(goal.id, -1)}
+                disabled={index === 0}
+                className="goal-delete-btn"
+                style={{ opacity: index === 0 ? 0.25 : 0.75 }}
+                aria-label={`Move ${goal.name} up in priority`}
+                title="Move up (fund sooner)"
+              >
+                <ArrowUp size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={() => onMoveGoal(goal.id, 1)}
+                disabled={index === totalGoals - 1}
+                className="goal-delete-btn"
+                style={{ opacity: index === totalGoals - 1 ? 0.25 : 0.75 }}
+                aria-label={`Move ${goal.name} down in priority`}
+                title="Move down (fund later)"
+              >
+                <ArrowDown size={12} />
+              </button>
+            </>
+          )}
 
           {onEditGoal && (
             <button
@@ -282,6 +320,7 @@ export function GoalList({
   isCallActive = false,
   onAddGoal,
   onEditGoal,
+  onMoveGoal,
   onDeleteGoal,
   onSyncMainGoal,
 }) {
@@ -362,13 +401,16 @@ export function GoalList({
       {goalMilestones.length > 0 ? (
         <>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-            {goalMilestones.map((goal) => (
+            {goalMilestones.map((goal, idx) => (
               <GoalItemRow
                 key={goal.id}
                 goal={goal}
+                index={idx}
+                totalGoals={goalMilestones.length}
                 isActiveGoal={goal.id === activeGoalId}
                 isCallActive={isCallActive}
                 onEditGoal={onEditGoal}
+                onMoveGoal={onMoveGoal}
                 onDeleteGoal={onDeleteGoal}
               />
             ))}
