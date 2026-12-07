@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   AudioLines,
-  Sun,
-  Moon,
   HelpCircle,
   Cloud,
   CloudCheck,
@@ -202,16 +200,11 @@ export default function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem('propio_theme_v2') || 'dark');
 
   useEffect(() => {
-    if (theme === 'light') {
-      document.documentElement.dataset.theme = 'light';
-    } else {
-      delete document.documentElement.dataset.theme;
-    }
-    localStorage.setItem('propio_theme_v2', theme);
-  }, [theme]);
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem('propio_theme_v2');
+  }, []);
 
   // --- Google Auth & Cloud Backup ---
   const [user, setUser] = useState(null);
@@ -1280,17 +1273,6 @@ export default function App() {
         </div>
 
         <div className="topbar-actions">
-          <button
-            type="button"
-            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-            className="ghost-action"
-            style={{ padding: '0.36rem 0.52rem' }}
-            title={theme === 'light' ? 'Switch to Dark theme' : 'Switch to Light theme'}
-            aria-label={theme === 'light' ? 'Switch to Dark theme' : 'Switch to Light theme'}
-          >
-            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} color="#fbbf24" />}
-          </button>
-
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
