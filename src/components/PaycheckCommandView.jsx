@@ -295,7 +295,7 @@ export function PaycheckCommandView({
     <form onSubmit={saveSyncPortal} className="sync-portal-box">
       <div className="flex-between" style={{ marginBottom: '0.35rem', gap: '0.5rem' }}>
         <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}>
-          Update Balance (Match Your Portal)
+          Update Cycle Balance
         </span>
         <button
           type="button"
@@ -308,16 +308,16 @@ export function PaycheckCommandView({
         </button>
       </div>
       <p style={{ margin: '0 0 0.75rem', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-        Enter the total shown on your interpreter portal for this cycle, plus how much of that you worked today.
+        Enter the total shown on your portal for this cycle. Only fill in today&apos;s hours if you already worked today before opening the tracker.
       </p>
 
-      <div className="sync-portal-grid">
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.75rem', flexWrap: 'wrap' }}>
         <div>
           <label
             htmlFor="sync-cycle-total"
             style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}
           >
-            1. Total earned this cycle on portal ($)
+            Total earned this cycle ($)
           </label>
           <input
             id="sync-cycle-total"
@@ -328,87 +328,72 @@ export function PaycheckCommandView({
             value={syncCycleDraft}
             onChange={(e) => setSyncCycleDraft(e.target.value)}
             className="input font-mono"
-            style={{ width: '132px', padding: '0.38rem 0.6rem', fontSize: '0.9rem', fontWeight: 700 }}
+            style={{ width: '140px', padding: '0.4rem 0.6rem', fontSize: '0.92rem', fontWeight: 700 }}
             required
           />
         </div>
 
-        <div>
-          <span
-            style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}
-          >
-            2. How much of that did you work TODAY?
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
-            {[0, 1, 2, 3, 4].map((h) => (
-              <button
-                key={h}
-                type="button"
-                onClick={() => {
-                  setSyncHoursDraft(String(h));
-                  setSyncMinsDraft('0');
-                }}
-                className={`preset-chip font-mono ${parsedSyncH === h && parsedSyncM === 0 ? 'active' : ''
-                  }`}
-              >
-                {h === 0 ? '0h' : `${h}h`}
-              </button>
-            ))}
-            <input
-              id="sync-today-hrs"
-              name="syncTodayHrs"
-              type="number"
-              min="0"
-              max="16"
-              step="1"
-              value={syncHoursDraft}
-              onChange={(e) => setSyncHoursDraft(e.target.value)}
-              className="input font-mono"
-              style={{ width: '54px', padding: '0.28rem 0.4rem', fontSize: '0.82rem' }}
-              aria-label="Hours worked today"
-            />
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>h</span>
-            <input
-              id="sync-today-mins"
-              name="syncTodayMins"
-              type="number"
-              min="0"
-              max="59"
-              step="1"
-              value={syncMinsDraft}
-              onChange={(e) => setSyncMinsDraft(e.target.value)}
-              className="input font-mono"
-              style={{ width: '54px', padding: '0.28rem 0.4rem', fontSize: '0.82rem' }}
-              aria-label="Minutes worked today"
-            />
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>m</span>
-          </div>
-        </div>
-      </div>
-
-      <div
-        className="flex-between"
-        style={{
-          marginTop: '0.85rem',
-          paddingTop: '0.7rem',
-          borderTop: '1px solid var(--border-subtle)',
-          flexWrap: 'wrap',
-          gap: '0.65rem',
-        }}
-      >
-        <div className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-          Previous days: <strong style={{ color: '#f8fafc' }}>${previewPriorDollars.toFixed(2)}</strong>
-          {' + '}
-          Today ({formatHoursClean(previewTodaySec / 3600)}):{' '}
-          <strong style={{ color: '#4ade80' }}>${previewTodayDollars.toFixed(2)}</strong>
-          {' = '}
-          <strong style={{ color: '#38bdf8' }}>${parsedSyncCycle.toFixed(2)}</strong>
-        </div>
-
-        <button type="submit" className="btn btn-primary" style={{ padding: '0.38rem 0.85rem', fontSize: '0.79rem' }}>
-          <Check size={13} /> Apply Sync
+        <button type="submit" className="btn btn-primary" style={{ padding: '0.44rem 0.95rem', fontSize: '0.8rem' }}>
+          <Check size={13} /> Save Balance
         </button>
       </div>
+
+      <details
+        style={{
+          marginTop: '0.8rem',
+          paddingTop: '0.65rem',
+          borderTop: '1px solid var(--border-subtle)',
+        }}
+      >
+        <summary
+          style={{
+            cursor: 'pointer',
+            fontSize: '0.75rem',
+            fontWeight: 600,
+            color: 'var(--text-secondary)',
+            listStyle: 'none',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.35rem',
+          }}
+        >
+          <ChevronDown size={13} /> Already worked today? <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>(Optional · currently {formatHoursClean(previewTodaySec / 3600)})</span>
+        </summary>
+
+        <div style={{ marginTop: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <input
+            id="sync-today-hrs"
+            name="syncTodayHrs"
+            type="number"
+            min="0"
+            max="16"
+            step="1"
+            value={syncHoursDraft}
+            onChange={(e) => setSyncHoursDraft(e.target.value)}
+            className="input font-mono"
+            style={{ width: '58px', padding: '0.3rem 0.45rem', fontSize: '0.82rem' }}
+            aria-label="Hours worked today"
+          />
+          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>h</span>
+          <input
+            id="sync-today-mins"
+            name="syncTodayMins"
+            type="number"
+            min="0"
+            max="59"
+            step="1"
+            value={syncMinsDraft}
+            onChange={(e) => setSyncMinsDraft(e.target.value)}
+            className="input font-mono"
+            style={{ width: '58px', padding: '0.3rem 0.45rem', fontSize: '0.82rem' }}
+            aria-label="Minutes worked today"
+          />
+          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>m</span>
+          <span className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginLeft: '0.25rem' }}>
+            (Prior days: ${previewPriorDollars.toFixed(2)} + Today: ${previewTodayDollars.toFixed(2)} = ${parsedSyncCycle.toFixed(2)})
+          </span>
+        </div>
+      </details>
     </form>
   );
 
