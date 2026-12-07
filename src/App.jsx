@@ -215,6 +215,13 @@ export default function App() {
   const [restoreBanner, setRestoreBanner] = useState(null);
   const [cloudSyncedPulse, setCloudSyncedPulse] = useState(false);
   const cloudHydratedRef = useRef(false);
+  const lastBackupAtMsRef = useRef(lastBackupAtMs);
+  const lastBackedUpHashRef = useRef('');
+  const backupDataHashRef = useRef('');
+
+  useEffect(() => {
+    lastBackupAtMsRef.current = lastBackupAtMs;
+  }, [lastBackupAtMs]);
 
   // --- Interactive Pace Simulator & Prior Cycle Balance State ---
   const [cyclePriorAdjMap, setCyclePriorAdjMap] = useState(() =>
@@ -378,6 +385,10 @@ export default function App() {
               setRestoreBanner('Welcome back! Your cloud backup was restored automatically.');
             }
           }
+          // Avoid redundant write right after login if a cloud backup already exists
+          if (profile?.lastBackupAtMs) {
+            lastBackedUpHashRef.current = backupDataHashRef.current;
+          }
         } catch (err) {
           console.error('Error initializing cloud profile:', err);
         } finally {
@@ -482,6 +493,36 @@ export default function App() {
     rateWindow,
   ]);
 
+  const backupDataHash = useMemo(
+    () =>
+      JSON.stringify({
+        todayISO,
+        callsToday,
+        manualAdjustment,
+        manualSecondsAdj,
+        goals,
+        settings,
+        cyclePriorAdjMap,
+        plannedDaysByMode,
+        historyDaysCount: Object.keys(localDailyHistory || {}).length,
+      }),
+    [
+      todayISO,
+      callsToday,
+      manualAdjustment,
+      manualSecondsAdj,
+      goals,
+      settings,
+      cyclePriorAdjMap,
+      plannedDaysByMode,
+      localDailyHistory,
+    ]
+  );
+
+  useEffect(() => {
+    backupDataHashRef.current = backupDataHash;
+  }, [backupDataHash]);
+
   const runFullCloudBackup = useCallback(async () => {
     if (!user) return false;
     setIsBackingUp(true);
@@ -509,6 +550,7 @@ export default function App() {
         callsToday,
       });
       await syncDaySummary(user, myFriendCode, todayISO, completedStatsToday);
+      lastBackedUpHashRef.current = backupDataHashRef.current;
       if (payload?.savedAtMs) {
         setLastBackupAtMs(payload.savedAtMs);
         localStorage.setItem('propio_last_backup_ms_v2', String(payload.savedAtMs));
@@ -545,11 +587,12 @@ export default function App() {
     runFullCloudBackupRef.current = runFullCloudBackup;
   }, [runFullCloudBackup]);
 
-  // WhatsApp-style automatic cloud backup schedule (Instant / Daily / Weekly / Manual)
+  // WhatsApp-style automatic cloud backup schedule (ONLY runs when data actually changed!)
   const syncTimeoutRef = useRef(null);
   useEffect(() => {
     if (!user || !cloudHydratedRef.current) return;
     if (backupFrequency === 'manual') return;
+    if (backupDataHash === lastBackedUpHashRef.current) return;
 
     const intervalMs =
       backupFrequency === 'daily'
@@ -558,27 +601,18 @@ export default function App() {
           ? 7 * 24 * 60 * 60 * 1000
           : 0;
 
-    if (intervalMs > 0 && lastBackupAtMs && Date.now() - lastBackupAtMs < intervalMs) {
+    const lastMs = lastBackupAtMsRef.current;
+    if (intervalMs > 0 && lastMs && Date.now() - lastMs < intervalMs) {
       return;
     }
 
     if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
     syncTimeoutRef.current = setTimeout(() => {
+      if (backupDataHashRef.current === lastBackedUpHashRef.current) return;
       runFullCloudBackupRef.current();
-    }, 1200);
+    }, 1500);
     return () => clearTimeout(syncTimeoutRef.current);
-  }, [
-    user,
-    backupFrequency,
-    lastBackupAtMs,
-    todayISO,
-    completedStatsToday,
-    callsToday,
-    goals,
-    settings,
-    cyclePriorAdjMap,
-    plannedDaysByMode,
-  ]);
+  }, [user, backupFrequency, backupDataHash]);
 
   // Periodic timer check for Daily / Weekly backup schedules while tab remains open
   useEffect(() => {
@@ -1091,6 +1125,23 @@ export default function App() {
     return applyBackupPayload(parsed);
   };
 
+  const handleClearOldHistory = () => {
+    const todayOnlyDaily = {
+      [todayISO]: {
+        earnings: completedStatsToday.earnings,
+        seconds: completedStatsToday.seconds,
+        opiSeconds: completedStatsToday.opiSeconds,
+        vriSeconds: completedStatsToday.vriSeconds,
+        callsCount: completedStatsToday.callsCount,
+      },
+    };
+    const todayOnlyCalls = callsToday.length > 0 ? { [todayISO]: callsToday } : {};
+    setLocalDailyHistory(todayOnlyDaily);
+    setCallHistoryByDate(todayOnlyCalls);
+    localStorage.setItem('propio_local_daily_v2', JSON.stringify(todayOnlyDaily));
+    localStorage.setItem('propio_call_history_v2', JSON.stringify(todayOnlyCalls));
+  };
+
   const totalEarnedToday = completedStatsToday.earnings + currentSessionEarnings;
   const totalSecondsToday = completedStatsToday.seconds + durationSeconds;
 
@@ -1499,6 +1550,7 @@ export default function App() {
           onRestoreFromCloud={handleRestoreFromCloud}
           onDownloadLocalBackup={handleDownloadLocalBackup}
           onImportLocalBackup={handleImportLocalBackup}
+          onClearOldHistory={handleClearOldHistory}
           onClose={() => setShowAccountModal(false)}
         />
       )}

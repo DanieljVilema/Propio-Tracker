@@ -84,12 +84,14 @@ export function AccountProfileModal({
   onRestoreFromCloud,
   onDownloadLocalBackup,
   onImportLocalBackup,
+  onClearOldHistory,
   onClose,
 }) {
   const [editingAlias, setEditingAlias] = useState(false);
   const [aliasInput, setAliasInput] = useState(alias || '');
   const [savingAlias, setSavingAlias] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [confirmClearOld, setConfirmClearOld] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'err', text: string }
@@ -169,11 +171,11 @@ export function AccountProfileModal({
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content card"
-        style={{ maxWidth: '470px', padding: '1.35rem 1.45rem' }}
+        style={{ maxWidth: '465px', padding: '1.05rem 1.25rem' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex-between" style={{ marginBottom: '1rem' }}>
+        <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Cloud size={18} color="#38bdf8" />
             <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
@@ -354,15 +356,15 @@ export function AccountProfileModal({
           </div>
         ) : (
           /* ================= SIGNED-IN PROFILE & BACKUP VIEW ================= */
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.72rem' }}>
             {/* 1. Profile Identity + Editable Alias */}
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.85rem',
-                padding: '0.85rem 0.95rem',
-                borderRadius: '12px',
+                gap: '0.75rem',
+                padding: '0.68rem 0.82rem',
+                borderRadius: '11px',
                 background: 'var(--bg-well)',
                 border: '1px solid var(--border-subtle)',
               }}
@@ -370,10 +372,10 @@ export function AccountProfileModal({
               <div
                 className="avatar-circle"
                 style={{
-                  width: 46,
-                  height: 46,
+                  width: 40,
+                  height: 40,
                   backgroundColor: '#22c55e',
-                  fontSize: '1.05rem',
+                  fontSize: '0.98rem',
                   flexShrink: 0,
                 }}
               >
@@ -465,19 +467,86 @@ export function AccountProfileModal({
 
             {/* 2. Account Lifetime Stats */}
             <div>
-              <div className="section-label" style={{ marginBottom: '0.45rem' }}>
-                Your Tracked Summary
+              <div className="flex-between" style={{ marginBottom: '0.38rem' }}>
+                <div className="section-label">Your Tracked Summary</div>
+                {stats.daysWorked > 1 && onClearOldHistory && !confirmClearOld && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearOld(true)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      fontSize: '0.7rem',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    Clear old days
+                  </button>
+                )}
               </div>
+
+              {confirmClearOld && (
+                <div
+                  style={{
+                    padding: '0.55rem 0.72rem',
+                    borderRadius: '9px',
+                    background: 'rgba(245, 158, 11, 0.1)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    fontSize: '0.73rem',
+                    color: '#fde68a',
+                    marginBottom: '0.45rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span>Remove past days? Keeps today&apos;s calls, goals &amp; balance.</span>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearOldHistory();
+                        setConfirmClearOld(false);
+                        setFeedback({ type: 'ok', text: 'Old days cleared (today kept safe).' });
+                      }}
+                      className="btn btn-primary"
+                      style={{
+                        padding: '0.24rem 0.55rem',
+                        fontSize: '0.7rem',
+                        background: '#f59e0b',
+                        color: '#0b0e14',
+                      }}
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearOld(false)}
+                      className="ghost-action"
+                      style={{ padding: '0.22rem 0.5rem', fontSize: '0.7rem' }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                  gap: '0.55rem',
+                  gap: '0.48rem',
                 }}
               >
                 <div
                   style={{
-                    padding: '0.68rem 0.72rem',
+                    padding: '0.52rem 0.65rem',
                     borderRadius: '10px',
                     background: 'var(--bg-well)',
                     border: '1px solid var(--border-subtle)',
@@ -488,21 +557,21 @@ export function AccountProfileModal({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.3rem',
-                      fontSize: '0.68rem',
+                      fontSize: '0.67rem',
                       color: 'var(--text-muted)',
-                      marginBottom: '0.2rem',
+                      marginBottom: '0.15rem',
                     }}
                   >
                     <Calendar size={11} color="#38bdf8" /> Days Worked
                   </div>
-                  <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 700 }}>
+                  <div className="font-mono" style={{ fontSize: '0.98rem', fontWeight: 700 }}>
                     {stats.daysWorked}
                   </div>
                 </div>
 
                 <div
                   style={{
-                    padding: '0.68rem 0.72rem',
+                    padding: '0.52rem 0.65rem',
                     borderRadius: '10px',
                     background: 'var(--bg-well)',
                     border: '1px solid var(--border-subtle)',
@@ -513,21 +582,21 @@ export function AccountProfileModal({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.3rem',
-                      fontSize: '0.68rem',
+                      fontSize: '0.67rem',
                       color: 'var(--text-muted)',
-                      marginBottom: '0.2rem',
+                      marginBottom: '0.15rem',
                     }}
                   >
                     <Clock size={11} color="#a78bfa" /> Total Talk Time
                   </div>
-                  <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 700 }}>
+                  <div className="font-mono" style={{ fontSize: '0.98rem', fontWeight: 700 }}>
                     {formatTotalHours(stats.totalSeconds)}
                   </div>
                 </div>
 
                 <div
                   style={{
-                    padding: '0.68rem 0.72rem',
+                    padding: '0.52rem 0.65rem',
                     borderRadius: '10px',
                     background: 'var(--bg-well)',
                     border: '1px solid var(--border-subtle)',
@@ -538,16 +607,16 @@ export function AccountProfileModal({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.3rem',
-                      fontSize: '0.68rem',
+                      fontSize: '0.67rem',
                       color: 'var(--text-muted)',
-                      marginBottom: '0.2rem',
+                      marginBottom: '0.15rem',
                     }}
                   >
                     <DollarSign size={11} color="#4ade80" /> Total Logged
                   </div>
                   <div
                     className="font-mono"
-                    style={{ fontSize: '1.05rem', fontWeight: 700, color: '#4ade80' }}
+                    style={{ fontSize: '0.98rem', fontWeight: 700, color: '#4ade80' }}
                   >
                     ${stats.totalEarnings.toFixed(2)}
                   </div>
@@ -558,13 +627,13 @@ export function AccountProfileModal({
             {/* 3. WhatsApp-style Cloud Backup */}
             <div
               style={{
-                padding: '0.9rem 1rem',
-                borderRadius: '12px',
+                padding: '0.75rem 0.88rem',
+                borderRadius: '11px',
                 background: 'var(--bg-well)',
                 border: '1px solid var(--border-subtle)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '0.75rem',
+                gap: '0.58rem',
               }}
             >
               <div className="flex-between" style={{ gap: '0.5rem' }}>
