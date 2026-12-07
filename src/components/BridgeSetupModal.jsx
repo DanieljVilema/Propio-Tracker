@@ -9,6 +9,7 @@ import {
   Puzzle,
   ChevronDown,
   ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 
 export function BridgeSetupModal({
@@ -22,11 +23,13 @@ export function BridgeSetupModal({
 }) {
   const [copiedEdgeUrl, setCopiedEdgeUrl] = useState(false);
   const [copiedPs, setCopiedPs] = useState(false);
+  const [clickedInstall, setClickedInstall] = useState(false);
 
   const edgeStoreUrl =
     import.meta.env.VITE_EDGE_STORE_URL ||
     'https://microsoftedge.microsoft.com/addons/detail/ggocobahbhodlbehbgaknimbkhbajoce';
   const isExtConnected = bridgeConnected && bridgeInfo?.source === 'extension';
+  const watchedTabsCount = Number(bridgeInfo?.watchedTabsCount || 0);
   const scriptUrl = `${window.location.origin}/Start-PropioAutoBridge.ps1`;
   const oneLiner = `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm '${scriptUrl}' | iex"`;
 
@@ -73,32 +76,39 @@ export function BridgeSetupModal({
           }}
         >
           {bridgeConnected ? (
-            <div className="flex-between" style={{ gap: '0.75rem', flexWrap: 'wrap' }}>
-              <div style={{ color: isAutoArmed ? '#34d399' : '#fbbf24', fontWeight: 600 }}>
-                {!isAutoArmed
-                  ? '⏸️ Auto-Tracking Paused — Calls will not auto-start'
-                  : isExtConnected
-                    ? `✅ Edge Auto-Sensor Connected (${bridgeInfo?.version || 'v1.0.3'}) — Auto-tracking OPI & VRI calls (safe on holds & mute)`
-                    : `✅ Windows Local Bridge Connected (${bridgeInfo?.version || 'v2.0'})`}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <div className="flex-between" style={{ gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div style={{ color: isAutoArmed ? '#34d399' : '#fbbf24', fontWeight: 600 }}>
+                  {!isAutoArmed
+                    ? '⏸️ Auto-Tracking Paused — Calls will not auto-start'
+                    : isExtConnected
+                      ? `✅ Edge Auto-Sensor Connected (${bridgeInfo?.version || 'v1.0.3'})`
+                      : `✅ Windows Local Bridge Connected (${bridgeInfo?.version || 'v2.0'})`}
+                </div>
+                {onToggleAutoArmed && (
+                  <button
+                    type="button"
+                    onClick={onToggleAutoArmed}
+                    className="btn btn-ghost"
+                    style={{ padding: '0.32rem 0.68rem', fontSize: '0.77rem' }}
+                  >
+                    {isAutoArmed ? 'Pause Auto' : 'Resume Auto'}
+                  </button>
+                )}
               </div>
-              {onToggleAutoArmed && (
-                <button
-                  type="button"
-                  onClick={onToggleAutoArmed}
-                  className="btn btn-ghost"
-                  style={{ padding: '0.32rem 0.68rem', fontSize: '0.77rem' }}
-                >
-                  {isAutoArmed ? 'Pause Auto' : 'Resume Auto'}
-                </button>
+              {isExtConnected && isAutoArmed && (
+                <div style={{ fontSize: '0.77rem', color: watchedTabsCount > 0 ? '#86efac' : '#fde68a' }}>
+                  {watchedTabsCount > 0
+                    ? `Watching ${watchedTabsCount} open interpreter portal ${watchedTabsCount === 1 ? 'tab' : 'tabs'} — ready for your next OPI or VRI call.`
+                    : 'Next step: open (or press F5 to refresh) your interpreter portal tab once so calls connect automatically.'}
+                </div>
               )}
             </div>
           ) : (
             <div style={{ color: 'var(--text-secondary)' }}>
-              <strong style={{ color: '#38bdf8' }}>Optional add-on:</strong> Manual{' '}
-              <em style={{ paddingRight: '2px' }}>Start / End Call</em> works on every device with
-              zero setup. Add the free{' '}
+              <strong style={{ color: '#38bdf8' }}>30-second setup:</strong> Add the free{' '}
               <strong style={{ color: 'var(--text-primary)' }}>Microsoft Edge Extension</strong>{' '}
-              below for 100% hands-free OPI &amp; VRI tracking.
+              below so OPI &amp; VRI calls start and stop automatically while staying immune to silent holds &amp; mute.
             </div>
           )}
         </div>
@@ -160,16 +170,76 @@ export function BridgeSetupModal({
           </ul>
 
           {edgeStoreUrl ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-              <a
-                href={edgeStoreUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-primary"
-                style={{ width: '100%', textDecoration: 'none', fontSize: '0.85rem' }}
-              >
-                <ExternalLink size={15} /> Get Extension on Microsoft Edge Add-ons
-              </a>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {!bridgeConnected && clickedInstall ? (
+                <div
+                  style={{
+                    padding: '0.75rem 0.85rem',
+                    borderRadius: '10px',
+                    background: 'rgba(34, 197, 94, 0.08)',
+                    border: '1px solid rgba(74, 222, 128, 0.35)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.55rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#86efac' }}>
+                    Almost done — refresh to activate!
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                    After clicking <strong>Get → Add extension</strong> on the Edge Store, click below to refresh this page (and press <strong>F5</strong> on your portal tab once). You can also click the <strong>Extensions (🧩)</strong> icon in Edge&apos;s top-right toolbar to pin the live <strong>OPI/VRI</strong> badge.
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="btn btn-primary"
+                      style={{ flex: 1, fontSize: '0.82rem' }}
+                    >
+                      <RefreshCw size={14} /> Refresh &amp; Connect Now
+                    </button>
+                    <a
+                      href={edgeStoreUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-ghost"
+                      style={{ textDecoration: 'none', fontSize: '0.76rem' }}
+                    >
+                      <ExternalLink size={13} /> Store
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {!bridgeConnected && (
+                    <ol
+                      style={{
+                        margin: 0,
+                        paddingLeft: '1.15rem',
+                        fontSize: '0.76rem',
+                        color: 'var(--text-secondary)',
+                        lineHeight: 1.55,
+                      }}
+                    >
+                      <li>Click the button below and choose <strong style={{ color: '#f8fafc' }}>Get → Add extension</strong>.</li>
+                      <li>Come back here and refresh this page (and your portal tab once) — it auto-connects immediately.</li>
+                      <li>Optional: click the <strong style={{ color: '#f8fafc' }}>Extensions (🧩)</strong> icon in Edge&apos;s top-right bar to pin the sensor badge.</li>
+                    </ol>
+                  )}
+
+                  <a
+                    href={edgeStoreUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => setClickedInstall(true)}
+                    className="btn btn-primary"
+                    style={{ width: '100%', textDecoration: 'none', fontSize: '0.85rem' }}
+                  >
+                    <ExternalLink size={15} /> {bridgeConnected ? 'View on Microsoft Edge Add-ons' : 'Install Free on Microsoft Edge Add-ons'}
+                  </a>
+                </>
+              )}
+
               <details style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                 <summary style={{ cursor: 'pointer', listStyle: 'none', textAlign: 'center' }}>
                   Need manual install? Download unpacked .zip ▾

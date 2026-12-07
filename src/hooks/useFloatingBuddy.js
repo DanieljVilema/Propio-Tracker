@@ -76,7 +76,7 @@ export function useFloatingBuddy() {
       const next = !prev;
       if (pipWindow) {
         try {
-          pipWindow.resizeTo(336, next ? 204 : 82);
+          pipWindow.resizeTo(336, next ? 232 : 82);
         } catch {
           // Ignore if OS restricts resize
         }
