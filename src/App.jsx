@@ -867,6 +867,16 @@ export default function App() {
     if (user) syncUserPreferences(user, { goals: updated, settings });
   };
 
+  const handleEditGoal = (id, patch) => {
+    if (isDemoMode) {
+      setDemoGoals((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+      return;
+    }
+    const updated = goals.map((g) => (g.id === id ? { ...g, ...patch } : g));
+    setGoals(updated);
+    if (user) syncUserPreferences(user, { goals: updated, settings });
+  };
+
   const handleUpdateSettings = (partialOrFull) => {
     const merged = { ...settings, ...partialOrFull };
     setSettings(merged);
@@ -1164,10 +1174,11 @@ export default function App() {
           <button
             onClick={() => setShowSettingsModal(true)}
             className="ghost-action"
-            style={{ padding: '0.4rem' }}
-            title="Settings"
+            style={{ padding: '0.35rem 0.6rem', fontSize: '0.78rem' }}
+            title="Edit OPI/VRI rates, shift defaults, and today's balance"
           >
-            <Settings size={15} />
+            <Settings size={14} />
+            Settings
           </button>
 
           <div
@@ -1305,12 +1316,14 @@ export default function App() {
           bridgeConnected={bridgeConnected}
           isAutoArmed={isAutoArmed}
           onOpenAutoModal={() => setShowBridgeModal(true)}
+          onOpenSettings={() => setShowSettingsModal(true)}
           onStartManualCall={handleStartManualCall}
           onSwitchActiveCallType={setActiveCallType}
           onStopCall={handleStopCall}
           onDiscardActiveCall={handleDiscardActiveCall}
           onDeleteLoggedCall={handleDeleteLoggedCall}
           onAddGoal={handleAddGoal}
+          onEditGoal={handleEditGoal}
           onDeleteGoal={handleDeleteGoal}
           simHoursPerDay={simHoursPerDay}
           isAutoFitGoal={isAutoFitGoal}

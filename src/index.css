@@ -1042,18 +1042,78 @@ body {
 .cycle-earned-btn {
   display: inline-flex;
   align-items: baseline;
-  gap: 0.3rem;
-  background: transparent;
-  border: 1px dashed transparent;
+  gap: 0.35rem;
+  background: rgba(34, 197, 94, 0.04);
+  border: 1px dashed rgba(74, 222, 128, 0.32);
   border-radius: 10px;
-  padding: 0.15rem 0.4rem 0.15rem 0.15rem;
+  padding: 0.2rem 0.55rem;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .cycle-earned-btn:hover {
-  border-color: rgba(74, 222, 128, 0.45);
-  background: rgba(34, 197, 94, 0.06);
+  border-color: rgba(74, 222, 128, 0.65);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.editable-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.editable-field-hint {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.setup-guide-strip {
+  margin-bottom: 1.15rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.setup-guide-steps {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.setup-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.setup-step-chip:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.setup-step-chip.done {
+  border-color: rgba(74, 222, 128, 0.32);
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.08);
 }
 
 .sync-portal-box {

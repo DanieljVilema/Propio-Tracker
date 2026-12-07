@@ -140,12 +140,14 @@ export function PaycheckCommandView({
   bridgeConnected = false,
   isAutoArmed = true,
   onOpenAutoModal,
+  onOpenSettings,
   onStartManualCall,
   onSwitchActiveCallType,
   onStopCall,
   onDiscardActiveCall,
   onDeleteLoggedCall,
   onAddGoal,
+  onEditGoal,
   onDeleteGoal,
   simHoursPerDay,
   isAutoFitGoal = false,
@@ -176,6 +178,18 @@ export function PaycheckCommandView({
   const [showCallsDrawer, setShowCallsDrawer] = useState(false);
   const [showScheduleEditor, setShowScheduleEditor] = useState(false);
   const [cycleStartDraft, setCycleStartDraft] = useState('');
+  const [setupDismissed, setSetupDismissed] = useState(
+    () => localStorage.getItem('propio_setup_guide_dismissed_v1') === 'true'
+  );
+
+  const dismissSetupGuide = () => {
+    setSetupDismissed(true);
+    try {
+      localStorage.setItem('propio_setup_guide_dismissed_v1', 'true');
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const cycleMode = settings.payCycleMode || 'biweekly';
   const isRateWindowLive = rateWindowStatus === 'active';
@@ -276,20 +290,23 @@ export function PaycheckCommandView({
 
   const renderSyncPortalForm = () => (
     <form onSubmit={saveSyncPortal} className="sync-portal-box">
-      <div className="flex-between" style={{ marginBottom: '0.75rem', gap: '0.5rem' }}>
+      <div className="flex-between" style={{ marginBottom: '0.35rem', gap: '0.5rem' }}>
         <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}>
-          Sync Portal Balance
+          Update Balance (Match Your Portal)
         </span>
         <button
           type="button"
           onClick={() => setSyncPanelLocation(null)}
           className="ghost-action"
           style={{ padding: '0.2rem' }}
-          aria-label="Close portal sync"
+          aria-label="Close balance update"
         >
           <X size={14} />
         </button>
       </div>
+      <p style={{ margin: '0 0 0.75rem', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+        Enter the total shown on your interpreter portal for this cycle, plus how much of that you worked today.
+      </p>
 
       <div className="sync-portal-grid">
         <div>
@@ -297,7 +314,7 @@ export function PaycheckCommandView({
             htmlFor="sync-cycle-total"
             style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}
           >
-            1. Cycle total shown on portal ($)
+            1. Total earned this cycle on portal ($)
           </label>
           <input
             id="sync-cycle-total"
@@ -495,8 +512,65 @@ export function PaycheckCommandView({
   const mainGoalRemainingMins =
     activeRate > 0 ? Math.ceil(mainGoalRemainingDollars / activeRate) : 0;
 
+  const showSetupGuide =
+    !setupDismissed && (snap.periodEarnedSoFar < 0.01 || !bridgeConnected || goals.length === 0);
+
   return (
     <div className="focus-stack">
+      {showSetupGuide && (
+        <div className="setup-guide-strip">
+          <div className="flex-between" style={{ gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#e2e8f0' }}>
+              Quick Start — set up your tracker in 4 clicks
+            </span>
+            <button
+              type="button"
+              onClick={dismissSetupGuide}
+              className="ghost-action"
+              style={{ padding: '0.18rem 0.45rem', fontSize: '0.72rem' }}
+            >
+              Hide
+            </button>
+          </div>
+          <div className="setup-guide-steps">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="setup-step-chip"
+            >
+              1. Pay rate (${settings.opiRate}/m)
+            </button>
+            <button
+              type="button"
+              onClick={() => openSyncPanel('card1')}
+              className={`setup-step-chip ${snap.periodEarnedSoFar > 0 ? 'done' : ''}`}
+            >
+              {snap.periodEarnedSoFar > 0 ? <Check size={12} /> : null}
+              2. Enter portal balance
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMainGoalDraft(String(Math.round(mainGoal)));
+                setEditingMainGoal(true);
+                document.getElementById('paycheck-goal-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              className="setup-step-chip"
+            >
+              3. Set paycheck goal (${Math.round(mainGoal)})
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAutoModal}
+              className={`setup-step-chip ${bridgeConnected ? 'done' : ''}`}
+            >
+              {bridgeConnected ? <Check size={12} /> : null}
+              4. {bridgeConnected ? 'Auto-Sensor Connected' : 'Add Edge Auto-Sensor'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* =========================================================
           ZONE 01: LIVE SHIFT & PORTAL SYNC
          ========================================================= */}
@@ -597,15 +671,26 @@ export function PaycheckCommandView({
                         </button>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={openRateWindowEditor}
-                        className={`ghost-action ${showRateWindowForm ? 'active' : ''}`}
-                        style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                        title="Schedule a temporary boosted rate window (e.g. from a shift email)"
-                      >
-                        <Timer size={12} /> ${settings.opiRate}/m · Rate window
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={onOpenSettings}
+                          className="ghost-action font-mono"
+                          style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
+                          title="Edit your base OPI / VRI pay rate"
+                        >
+                          Rate: ${settings.opiRate}/m <Pencil size={10} style={{ opacity: 0.7 }} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openRateWindowEditor}
+                          className={`ghost-action ${showRateWindowForm ? 'active' : ''}`}
+                          style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
+                          title="Schedule temporary surge / boosted rate hours"
+                        >
+                          <Timer size={12} /> Surge Window
+                        </button>
+                      </>
                     )}
 
                     <button
@@ -613,9 +698,9 @@ export function PaycheckCommandView({
                       onClick={() => openSyncPanel('card1')}
                       className={`ghost-action ${syncPanelLocation === 'card1' ? 'active' : ''}`}
                       style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                      title="Match your portal balance and split Today vs Prior days"
+                      title="Enter your current portal balance and today's worked hours"
                     >
-                      <RefreshCw size={12} /> Sync Portal
+                      <RefreshCw size={12} /> Update Balance
                     </button>
                   </div>
                 </div>
@@ -999,11 +1084,11 @@ export function PaycheckCommandView({
                 type="button"
                 onClick={openScheduleEditor}
                 className={`cycle-date-btn ${showScheduleEditor ? 'active' : ''}`}
-                title="Adjust your 14-day pay cycle start date"
+                title="Click to adjust your 14-day pay cycle start date"
               >
                 <Calendar size={12} />
-                <span>{snap.periodLabel}</span>
-                <Pencil size={11} style={{ opacity: 0.65 }} />
+                <span>Cycle: {snap.periodLabel}</span>
+                <span style={{ opacity: 0.7, fontSize: '0.72rem' }}>· Change</span>
               </button>
               <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 ·{' '}
@@ -1110,67 +1195,76 @@ export function PaycheckCommandView({
 
           {/* Headline: Directly Syncable Cycle Total Earned + Directly Editable $Goal */}
           <div
+            id="paycheck-goal-anchor"
             className="flex-between"
             style={{ alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.1rem' }}
           >
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => openSyncPanel('card2')}
-                className="cycle-earned-btn"
-                title="Click to sync your portal balance and today's hours"
-              >
-                <FintechMoney amount={snap.periodEarnedSoFar} size="2.35rem" />
-                <Pencil size={12} style={{ color: 'var(--text-muted)', marginLeft: '2px' }} />
-              </button>
-
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>of</span>
-
-              {editingMainGoal ? (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                  <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: '1.05rem' }}>$</span>
-                  <input
-                    id="main-goal-input"
-                    name="mainGoal"
-                    type="number"
-                    step="10"
-                    min="10"
-                    autoFocus
-                    value={mainGoalDraft}
-                    onChange={(e) => setMainGoalDraft(e.target.value)}
-                    onBlur={commitMainGoal}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitMainGoal();
-                      if (e.key === 'Escape') setEditingMainGoal(false);
-                    }}
-                    className="input font-mono"
-                    style={{ width: '96px', padding: '0.22rem 0.5rem', fontSize: '1.05rem', fontWeight: 700 }}
-                  />
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      commitMainGoal();
-                    }}
-                    className="btn btn-primary"
-                    style={{ padding: '0.28rem 0.55rem' }}
-                  >
-                    <Check size={13} />
-                  </button>
-                </div>
-              ) : (
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.85rem', flexWrap: 'wrap' }}>
+              <div className="editable-field-group">
+                <span className="editable-field-hint">Earned this cycle · click to update</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMainGoalDraft(String(Math.round(mainGoal)));
-                    setEditingMainGoal(true);
-                  }}
-                  className="main-goal-btn font-mono"
-                  title="Click to change your main paycheck goal"
+                  onClick={() => openSyncPanel('card2')}
+                  className="cycle-earned-btn"
+                  title="Click to enter your current portal balance and today's hours"
                 >
-                  ${Math.round(mainGoal)} <Pencil size={12} style={{ opacity: 0.65 }} />
+                  <FintechMoney amount={snap.periodEarnedSoFar} size="2.25rem" />
+                  <Pencil size={12} style={{ color: '#4ade80', opacity: 0.8 }} />
                 </button>
-              )}
+              </div>
+
+              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', paddingBottom: '0.55rem' }}>
+                of
+              </span>
+
+              <div className="editable-field-group">
+                <span className="editable-field-hint">Paycheck goal · click to edit</span>
+                {editingMainGoal ? (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: '1.05rem' }}>$</span>
+                    <input
+                      id="main-goal-input"
+                      name="mainGoal"
+                      type="number"
+                      step="10"
+                      min="10"
+                      autoFocus
+                      value={mainGoalDraft}
+                      onChange={(e) => setMainGoalDraft(e.target.value)}
+                      onBlur={commitMainGoal}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitMainGoal();
+                        if (e.key === 'Escape') setEditingMainGoal(false);
+                      }}
+                      className="input font-mono"
+                      style={{ width: '96px', padding: '0.26rem 0.5rem', fontSize: '1.05rem', fontWeight: 700 }}
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        commitMainGoal();
+                      }}
+                      className="btn btn-primary"
+                      style={{ padding: '0.32rem 0.55rem' }}
+                    >
+                      <Check size={13} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMainGoalDraft(String(Math.round(mainGoal)));
+                      setEditingMainGoal(true);
+                    }}
+                    className="main-goal-btn font-mono"
+                    title="Click to change your main paycheck goal"
+                  >
+                    ${Math.round(mainGoal)} <Pencil size={12} style={{ opacity: 0.7 }} />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Single Unmistakable Outcome Pill */}
@@ -1279,7 +1373,7 @@ export function PaycheckCommandView({
             <div className="pace-grid">
               {/* Control 1: Hours per Workday */}
               <div>
-                <div className="flex-between" style={{ marginBottom: '0.55rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <div className="flex-between" style={{ marginBottom: '0.25rem', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                     Hours per workday
                   </span>
@@ -1289,6 +1383,9 @@ export function PaycheckCommandView({
                       (+${snap.perDayDollars.toFixed(0)}/day)
                     </span>
                   </span>
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+                  Sets your daily shift target &amp; countdown in Live Shift and Floating Buddy.
                 </div>
 
                 <input
@@ -1446,6 +1543,7 @@ export function PaycheckCommandView({
           activeGoalId={activeGoal?.id || null}
           isCallActive={isCallActive}
           onAddGoal={onAddGoal}
+          onEditGoal={onEditGoal}
           onDeleteGoal={onDeleteGoal}
           onSyncMainGoal={onSetCycleGoal}
         />

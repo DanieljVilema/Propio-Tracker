@@ -3,6 +3,8 @@ import {
   Trash2,
   Check,
   Plus,
+  Pencil,
+  X,
   Receipt,
   PiggyBank,
   ShoppingBag,
@@ -30,11 +32,30 @@ function formatTalkMins(totalMins) {
   return `${h}h ${m}m`;
 }
 
-function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
+function GoalItemRow({ goal, isActiveGoal, isCallActive, onEditGoal, onDeleteGoal }) {
   const barTrackRef = useRef(null);
   const prevAmountRef = useRef(goal.earnedAmount);
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState(goal.name);
+  const [editCost, setEditCost] = useState(String(goal.cost));
+  const [editCat, setEditCat] = useState(goal.category || 'personal');
   const cat = getCategoryMeta(goal.category);
   const CatIcon = cat.icon;
+
+  const startEdit = () => {
+    setEditName(goal.name);
+    setEditCost(String(goal.cost));
+    setEditCat(goal.category || 'personal');
+    setEditing(true);
+  };
+
+  const commitEdit = (e) => {
+    e.preventDefault();
+    const parsedCost = parseFloat(editCost);
+    if (!editName.trim() || isNaN(parsedCost) || parsedCost <= 0) return;
+    onEditGoal?.(goal.id, { name: editName.trim(), cost: parsedCost, category: editCat });
+    setEditing(false);
+  };
 
   useEffect(() => {
     const prev = prevAmountRef.current;
@@ -59,6 +80,71 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
     goal.isFunded || goal.earnedAmount === 0
       ? `$${goal.earnedAmount.toFixed(0)}`
       : `$${goal.earnedAmount.toFixed(2)}`;
+
+  if (editing) {
+    return (
+      <form
+        onSubmit={commitEdit}
+        className="goal-row"
+        style={{
+          padding: '0.65rem 0.75rem',
+          borderRadius: '10px',
+          background: 'rgba(15, 23, 42, 0.7)',
+          border: '1px solid rgba(56, 189, 248, 0.3)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.5rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+          {GOAL_CATEGORIES.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setEditCat(c.id)}
+              className={`preset-chip ${editCat === c.id ? 'active' : ''}`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            className="input"
+            style={{ flex: 1, minWidth: '140px', padding: '0.34rem 0.55rem', fontSize: '0.84rem' }}
+            placeholder="Goal name"
+            required
+          />
+          <input
+            type="number"
+            step="1"
+            min="1"
+            value={editCost}
+            onChange={(e) => setEditCost(e.target.value)}
+            className="input font-mono"
+            style={{ width: '96px', padding: '0.34rem 0.55rem', fontSize: '0.84rem' }}
+            placeholder="$"
+            required
+          />
+          <button type="submit" className="btn btn-primary" style={{ padding: '0.35rem 0.7rem', fontSize: '0.78rem' }}>
+            <Check size={13} /> Save
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditing(false)}
+            className="ghost-action"
+            style={{ padding: '0.32rem' }}
+            aria-label="Cancel edit"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </form>
+    );
+  }
 
   return (
     <div className="goal-row">
@@ -120,6 +206,18 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onDeleteGoal }) {
             </strong>{' '}
             / ${goal.cost.toFixed(0)}
           </span>
+
+          {onEditGoal && (
+            <button
+              type="button"
+              onClick={startEdit}
+              className="goal-delete-btn"
+              aria-label={`Edit goal ${goal.name}`}
+              title="Edit goal name or amount"
+            >
+              <Pencil size={12} />
+            </button>
+          )}
 
           <button
             type="button"
@@ -211,6 +309,7 @@ export function GoalList({
   activeGoalId = null,
   isCallActive = false,
   onAddGoal,
+  onEditGoal,
   onDeleteGoal,
   onSyncMainGoal,
 }) {
@@ -268,14 +367,25 @@ export function GoalList({
             <button
               type="button"
               onClick={() => setShowAddForm((s) => !s)}
-              className="editable-tag"
-              style={{ color: '#f8fafc' }}
+              className="btn btn-ghost"
+              style={{
+                padding: '0.32rem 0.7rem',
+                fontSize: '0.78rem',
+                color: '#f8fafc',
+                borderColor: 'rgba(148, 163, 184, 0.28)',
+              }}
             >
-              <Plus size={12} /> {showAddForm ? 'Close' : 'Add Goal'}
+              <Plus size={13} /> {showAddForm ? 'Close' : 'Add Goal'}
             </button>
           )}
         </div>
       </div>
+
+      {goalMilestones.length > 0 && (
+        <p style={{ margin: '-0.55rem 0 0.95rem', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+          Goals fill automatically in order from top to bottom as your cycle earnings grow.
+        </p>
+      )}
 
       {goalMilestones.length > 0 ? (
         <>
@@ -286,6 +396,7 @@ export function GoalList({
                 goal={goal}
                 isActiveGoal={goal.id === activeGoalId}
                 isCallActive={isCallActive}
+                onEditGoal={onEditGoal}
                 onDeleteGoal={onDeleteGoal}
               />
             ))}
