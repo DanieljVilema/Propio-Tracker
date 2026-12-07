@@ -507,8 +507,14 @@ export function PaycheckCommandView({
   };
 
   const activeGoal = snap.activeGoal;
-  const runwayPins = snap.goalMilestones.filter(
-    (g) => g.runwayPct > 8 && g.runwayPct < 98
+  const earnedBarPct = Math.max(0, Math.min(100, snap.earnedGoalPct));
+  const todayBarPct = Math.max(
+    0,
+    Math.min(100 - earnedBarPct, snap.withTodayGoalPct - snap.earnedGoalPct)
+  );
+  const futureBarPct = Math.max(
+    0,
+    Math.min(100 - earnedBarPct - todayBarPct, snap.projectedGoalPct - snap.withTodayGoalPct)
   );
 
   const mainGoalRemainingDollars = Math.max(0, mainGoal - snap.periodEarnedSoFar);
@@ -1336,36 +1342,74 @@ export function PaycheckCommandView({
             </div>
           </div>
 
-          {/* 3-SEGMENT GOAL RUNWAY BAR (Emerald Earned + Teal Rest-of-Today + Striped Sky-Blue Future) */}
+          {/* 3-SEGMENT GOAL RUNWAY BAR (Distinct Emerald Earned | Sky Rest-of-Today | Striped Slate Future) */}
           <div style={{ marginBottom: '0.95rem' }}>
-            <div className="goal-runway-track">
-              <div
-                className="goal-runway-planned"
-                style={{ width: `${snap.projectedGoalPct}%` }}
-              />
-              <div
-                className="goal-runway-today"
-                style={{ width: `${snap.withTodayGoalPct}%` }}
-              />
-              <div
-                className="goal-runway-earned"
-                style={{ width: `${snap.earnedGoalPct}%` }}
-              />
-              {runwayPins.map((pin) => (
-                <div
-                  key={pin.id}
-                  className="runway-pin"
-                  style={{ left: `${pin.runwayPct}%` }}
-                  title={`${pin.name}: reaches $${Math.round(pin.cumulativeTarget)}`}
-                />
-              ))}
+            <div
+              className="flex-between font-mono"
+              style={{ marginBottom: '0.45rem', fontSize: '0.78rem', gap: '0.5rem', flexWrap: 'wrap' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <strong style={{ color: '#4ade80' }}>
+                  {Math.round(snap.earnedGoalPct)}% earned
+                </strong>
+                {todayBarPct > 0.3 && (
+                  <span style={{ color: '#38bdf8' }}>
+                    → {Math.round(snap.withTodayGoalPct)}% after today
+                  </span>
+                )}
+              </div>
+              <span style={{ color: mainGoalRemainingDollars <= 0 ? '#4ade80' : 'var(--text-secondary)' }}>
+                {mainGoalRemainingDollars <= 0
+                  ? '100% · Goal hit ✓'
+                  : `$${mainGoalRemainingDollars.toFixed(2)} left to goal`}
+              </span>
             </div>
 
-            {/* Explicit 3-Part Math Equation — Zero Ambiguity */}
+            <div className="goal-runway-track">
+              {earnedBarPct > 0 && (
+                <div
+                  className="goal-runway-earned"
+                  style={{
+                    width: `${earnedBarPct}%`,
+                    borderRadius: todayBarPct <= 0 && futureBarPct <= 0 ? '999px' : undefined,
+                  }}
+                  title={`Earned: $${snap.periodEarnedSoFar.toFixed(2)} (${Math.round(snap.earnedGoalPct)}%)`}
+                />
+              )}
+              {todayBarPct > 0 && (
+                <div
+                  className="goal-runway-today"
+                  style={{
+                    width: `${todayBarPct}%`,
+                    borderRadius:
+                      earnedBarPct <= 0 && futureBarPct <= 0
+                        ? '999px'
+                        : earnedBarPct <= 0
+                          ? '999px 4px 4px 999px'
+                          : futureBarPct <= 0
+                            ? '4px 999px 999px 4px'
+                            : '4px',
+                  }}
+                  title={`Rest of today: +$${snap.restOfTodayDollars.toFixed(2)}`}
+                />
+              )}
+              {futureBarPct > 0 && (
+                <div
+                  className="goal-runway-planned"
+                  style={{
+                    width: `${futureBarPct}%`,
+                    borderRadius: earnedBarPct <= 0 && todayBarPct <= 0 ? '999px' : undefined,
+                  }}
+                  title={`Future planned days: +$${snap.futureDaysDollars.toFixed(2)}`}
+                />
+              )}
+            </div>
+
+            {/* Explicit 3-Part Math Equation — Matching Exact Bar Colors */}
             <div className="equation-strip">
               <span className="equation-item">
                 <span className="equation-dot" style={{ background: '#22c55e' }} />
-                <strong className="font-mono" style={{ color: '#f8fafc' }}>
+                <strong className="font-mono" style={{ color: '#4ade80' }}>
                   ${snap.periodEarnedSoFar.toFixed(0)}
                 </strong>{' '}
                 earned
@@ -1374,8 +1418,8 @@ export function PaycheckCommandView({
               <span className="equation-op">+</span>
 
               <span className="equation-item" style={{ opacity: snap.includeRestOfToday ? 1 : 0.5 }}>
-                <span className="equation-dot" style={{ background: '#2dd4bf' }} />
-                <strong className="font-mono" style={{ color: snap.includeRestOfToday ? '#5eead4' : 'var(--text-muted)' }}>
+                <span className="equation-dot" style={{ background: '#38bdf8' }} />
+                <strong className="font-mono" style={{ color: snap.includeRestOfToday ? '#38bdf8' : 'var(--text-muted)' }}>
                   +${snap.restOfTodayDollars.toFixed(0)}
                 </strong>{' '}
                 {snap.includeRestOfToday
@@ -1388,8 +1432,8 @@ export function PaycheckCommandView({
               <span className="equation-op">+</span>
 
               <span className="equation-item">
-                <span className="equation-dot" style={{ background: '#38bdf8' }} />
-                <strong className="font-mono" style={{ color: '#38bdf8' }}>
+                <span className="equation-dot" style={{ background: '#94a3b8' }} />
+                <strong className="font-mono" style={{ color: '#cbd5e1' }}>
                   +${snap.futureDaysDollars.toFixed(0)}
                 </strong>{' '}
                 future ({snap.activePlannedDays}d × {snap.activeSimHoursLabel})

@@ -987,55 +987,45 @@ body {
 
 /* Single Visual Goal Runway Bar */
 .goal-runway-track {
-  position: relative;
-  height: 18px;
-  background: #1b2332;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 16px;
+  padding: 2px;
+  background: #0d131f;
   border-radius: 999px;
   overflow: hidden;
-  border: 1px solid rgba(148, 163, 184, 0.14);
-}
-
-.goal-runway-planned {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  background: repeating-linear-gradient(
-    -45deg,
-    rgba(56, 189, 248, 0.34),
-    rgba(56, 189, 248, 0.34) 7px,
-    rgba(56, 189, 248, 0.2) 7px,
-    rgba(56, 189, 248, 0.2) 14px
-  );
-  border-right: 2px solid #38bdf8;
-  transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.goal-runway-today {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  background: linear-gradient(90deg, #14b8a6, #2dd4bf);
-  transition: width 0.3s ease;
+  border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .goal-runway-earned {
-  position: relative;
   height: 100%;
-  background: linear-gradient(90deg, #16a34a, #4ade80);
-  border-radius: 999px 0 0 999px;
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+  border-radius: 999px 4px 4px 999px;
   transition: width 0.35s ease;
+  flex-shrink: 0;
 }
 
-.runway-pin {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: rgba(248, 250, 252, 0.42);
-  pointer-events: none;
-  z-index: 3;
+.goal-runway-today {
+  height: 100%;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  border-radius: 4px;
+  transition: width 0.3s ease;
+  flex-shrink: 0;
+}
+
+.goal-runway-planned {
+  height: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.34),
+    rgba(148, 163, 184, 0.34) 6px,
+    rgba(148, 163, 184, 0.16) 6px,
+    rgba(148, 163, 184, 0.16) 12px
+  );
+  border-radius: 4px 999px 999px 4px;
+  transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  flex-shrink: 0;
 }
 
 /* Editable Cycle Total & Cleanup Helper */

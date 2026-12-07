@@ -238,7 +238,7 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onEditGoal, onDeleteGoa
               position: 'absolute',
               inset: 0,
               width: `${goal.projectedPct}%`,
-              background: 'rgba(56, 189, 248, 0.34)',
+              background: 'rgba(148, 163, 184, 0.34)',
               borderRadius: '999px',
               transition: 'width 0.3s ease',
             }}
@@ -250,7 +250,7 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onEditGoal, onDeleteGoa
               position: 'absolute',
               inset: 0,
               width: `${goal.withTodayPct}%`,
-              background: 'rgba(45, 212, 191, 0.52)',
+              background: 'rgba(56, 189, 248, 0.65)',
               borderRadius: '999px',
               transition: 'width 0.3s ease',
             }}
@@ -387,15 +387,15 @@ export function GoalList({
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '999px', background: '#4ade80' }} />
+              <span style={{ width: 8, height: 8, borderRadius: '999px', background: '#22c55e' }} />
               Earned
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '999px', background: '#2dd4bf' }} />
+              <span style={{ width: 8, height: 8, borderRadius: '999px', background: '#38bdf8' }} />
               Rest of today
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '999px', background: 'rgba(56, 189, 248, 0.55)' }} />
+              <span style={{ width: 8, height: 8, borderRadius: '999px', background: '#94a3b8' }} />
               Future days
             </span>
           </div>
