@@ -32,7 +32,6 @@ import {
   getBiweeklyPeriod,
   getTwoCyclePeriod,
   getDaysInRange,
-  formatDurationHMS,
 } from './utils/dateUtils';
 import { computePayPeriodSnapshot } from './utils/payPeriodEngine';
 
@@ -836,18 +835,9 @@ export default function App() {
     !includeRestOfToday ||
     isAutoFitGoal;
 
-  // Live Browser Tab Title (visible even while working inside Propio's tab!)
   useEffect(() => {
-    if (isCallActive) {
-      document.title = `● ${formatDurationHMS(durationSeconds)} (+$${currentSessionEarnings.toFixed(
-        2
-      )}) · Live`;
-    } else if (totalEarnedToday > 0) {
-      document.title = `$${totalEarnedToday.toFixed(2)} · Interpreter Tracker`;
-    } else {
-      document.title = 'Interpreter Tracker';
-    }
-  }, [isCallActive, durationSeconds, currentSessionEarnings, totalEarnedToday]);
+    document.title = 'Interpreter Tracker';
+  }, []);
 
   const buddy = useFloatingBuddy();
 
