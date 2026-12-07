@@ -589,7 +589,7 @@ export default function App() {
   );
 
   const handleSyncPortalProgress = useCallback(
-    ({ cycleTotalDollars, todayHours = 0, todayMinutes = 0 }) => {
+    ({ cycleTotalDollars, todayHours = 0, todayMinutes = 0, autoFitAfterSync = true }) => {
       const safeCycleTotal = Math.max(0, Number(cycleTotalDollars) || 0);
       const targetTodaySec = Math.max(
         0,
@@ -640,6 +640,9 @@ export default function App() {
         ...prev,
         [current14dStartISO]: newPriorAdj,
       }));
+      if (autoFitAfterSync) {
+        setIsAutoFitGoal(true);
+      }
     },
     [
       currentModeKey,

@@ -177,7 +177,13 @@ export function computePayPeriodSnapshot({
     activeSimHours = Math.min(16, Math.max(0.25, exactHours));
   }
 
-  const unroundedRemainingTodayHours = Math.max(0, activeSimHours - effectiveTodayProgressHours);
+  const rawShiftRemainingHours = Math.max(0, activeSimHours - effectiveTodayProgressHours);
+  const unroundedRemainingTodayHours =
+    safeGoal > 0 && remainingNeeded <= 0.005
+      ? 0
+      : safeGoal > 0 && neededTotalHours < rawShiftRemainingHours
+        ? neededTotalHours
+        : rawShiftRemainingHours;
   const unroundedRestOfTodayHours =
     includeRestOfToday && calendarDaysRemainingAfterToday >= 0
       ? unroundedRemainingTodayHours

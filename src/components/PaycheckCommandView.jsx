@@ -168,6 +168,7 @@ export function PaycheckCommandView({
   const [syncCycleDraft, setSyncCycleDraft] = useState('');
   const [syncHoursDraft, setSyncHoursDraft] = useState('0');
   const [syncMinsDraft, setSyncMinsDraft] = useState('0');
+  const [syncAutoFitDraft, setSyncAutoFitDraft] = useState(true);
 
   const [showRateWindowForm, setShowRateWindowForm] = useState(false);
   const [winStartDraft, setWinStartDraft] = useState('09:30');
@@ -291,6 +292,7 @@ export function PaycheckCommandView({
       cycleTotalDollars: cycleVal,
       todayHours: parsedSyncH,
       todayMinutes: parsedSyncM,
+      autoFitAfterSync: syncAutoFitDraft,
     });
     setSyncPanelLocation(null);
   };
@@ -341,6 +343,28 @@ export function PaycheckCommandView({
           <Check size={13} /> Save Balance
         </button>
       </div>
+
+      <label
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '0.45rem',
+          marginTop: '0.65rem',
+          fontSize: '0.75rem',
+          color: 'var(--text-secondary)',
+          cursor: 'pointer',
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={syncAutoFitDraft}
+          onChange={(e) => setSyncAutoFitDraft(e.target.checked)}
+          style={{ accentColor: '#22c55e', cursor: 'pointer' }}
+        />
+        <span>
+          Auto-update daily hours needed to hit <strong className="font-mono">${Math.round(mainGoal)}</strong> (keeps hours worked today unchanged)
+        </span>
+      </label>
 
       <details
         style={{
@@ -1460,17 +1484,20 @@ export function PaycheckCommandView({
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                 {!snap.goalHit.alreadyHit &&
-                  !snap.goalHit.reached &&
                   !isAutoFitGoal &&
                   snap.canReachGoalCapacity &&
-                  snap.exactHoursPerDayToHitGoal > 0 && (
+                  snap.exactHoursPerDayToHitGoal > 0 &&
+                  Math.abs(snap.exactHoursPerDayToHitGoal - snap.activeSimHours) >= 0.15 && (
                     <button
                       type="button"
                       onClick={onEnableAutoFit}
                       className="inline-action-btn emerald"
-                      title="Automatically set daily hours needed to hit your paycheck goal"
+                      title="Automatically adjust daily hours to match your paycheck goal"
                     >
-                      <Zap size={12} /> Auto-Fit ({snap.hoursPerDayLabel}/day)
+                      <Zap size={12} />{' '}
+                      {snap.exactHoursPerDayToHitGoal < snap.activeSimHours
+                        ? `Trim to ${snap.hoursPerDayLabel}/day`
+                        : `Auto-Fit (${snap.hoursPerDayLabel}/day)`}
                     </button>
                   )}
 
