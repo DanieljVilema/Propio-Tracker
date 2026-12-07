@@ -5,8 +5,6 @@ import {
   LogIn,
   LogOut,
   CloudCheck,
-  LayoutDashboard,
-  Trophy,
   RefreshCw,
   CheckCircle2,
   X,
@@ -23,7 +21,6 @@ import {
 } from './services/cloudService';
 import { useAutoCallBridge } from './hooks/useAutoCallBridge';
 import { PaycheckCommandView } from './components/PaycheckCommandView';
-import { InterpreterLeagueView } from './components/InterpreterLeagueView';
 import { BridgeSetupModal } from './components/BridgeSetupModal';
 import { SettingsModal } from './components/SettingsModal';
 import { FloatingBuddyRenderer } from './components/FloatingBuddyPiP';
@@ -135,34 +132,6 @@ export default function App() {
       browserFilter: saved?.browserFilter ?? 'any',
     };
   });
-
-  const [pendingFriendCode, setPendingFriendCode] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('friend') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [activeTab, setActiveTab] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('friend') ? 'league' : 'tracker';
-    } catch {
-      return 'tracker';
-    }
-  });
-
-  const handleClearPendingFriendCode = useCallback(() => {
-    setPendingFriendCode('');
-    try {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('friend')) {
-        url.searchParams.delete('friend');
-        window.history.replaceState({}, '', url.pathname + url.search);
-      }
-    } catch {
-      // ignore history errors
-    }
-  }, []);
 
   const [todayISO, setTodayISO] = useState(() => getTodayISO());
 
@@ -924,7 +893,7 @@ export default function App() {
 
   return (
     <div>
-      {/* TOPBAR WITH CLEAN TRACKER | LEAGUE NAVIGATION */}
+      {/* TOPBAR */}
       <header className="topbar">
         <div className="brand-group">
           <div className="brand-logo">
@@ -934,25 +903,6 @@ export default function App() {
             Interpreter Tracker
           </h1>
         </div>
-
-        <nav className="topbar-nav" aria-label="Main navigation">
-          <button
-            type="button"
-            onClick={() => setActiveTab('tracker')}
-            className={`window-tab ${activeTab === 'tracker' ? 'active' : ''}`}
-          >
-            <LayoutDashboard size={14} />
-            Tracker
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('league')}
-            className={`window-tab ${activeTab === 'league' ? 'active' : ''}`}
-          >
-            <Trophy size={14} />
-            League
-          </button>
-        </nav>
 
         <div className="topbar-actions">
           <button
@@ -1031,9 +981,8 @@ export default function App() {
         </div>
       )}
 
-      {activeTab === 'tracker' ? (
-        <PaycheckCommandView
-          todayISO={todayISO}
+      <PaycheckCommandView
+        todayISO={todayISO}
           totalEarnedToday={totalEarnedToday}
           totalSecondsToday={totalSecondsToday}
           localDailyHistory={localDailyHistory}
@@ -1079,30 +1028,9 @@ export default function App() {
           onChangePlannedFutureDays={handleChangePlannedFutureDays}
           onToggleIncludeRestOfToday={setIncludeRestOfToday}
           onChangeSimHours={handleManualSimHours}
-          onEnableAutoFit={handleEnableAutoFit}
-          onResetProjection={handleResetProjection}
-        />
-      ) : (
-        <InterpreterLeagueView
-          user={user}
-          myFriendCode={myFriendCode}
-          localDailyHistory={localDailyHistory}
-          cyclePriorAdjMap={cyclePriorAdjMap}
-          isDemoMode={false}
-          todayISO={todayISO}
-          liveTodayEntry={{
-            earnings: totalEarnedToday,
-            seconds: totalSecondsToday,
-            opiSeconds: completedStatsToday.opiSeconds,
-            vriSeconds: completedStatsToday.vriSeconds,
-            callsCount: callsToday.length,
-          }}
-          initialFriendCodeInput={pendingFriendCode}
-          onSignInGoogle={handleGoogleSignIn}
-          onClearPendingFriendCode={handleClearPendingFriendCode}
-          settings={{ ...settings, cycleAnchorISO: activeCycleAnchorISO }}
-        />
-      )}
+        onEnableAutoFit={handleEnableAutoFit}
+        onResetProjection={handleResetProjection}
+      />
 
       {showBridgeModal && (
         <BridgeSetupModal
