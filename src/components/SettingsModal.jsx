@@ -4,8 +4,6 @@ import { X, Sliders, RotateCcw, ChevronDown } from 'lucide-react';
 export function SettingsModal({
   settings,
   onUpdateSettings,
-  totalEarnedToday,
-  onSetExactTodayEarnings,
   onResetToday,
   onClose,
 }) {
@@ -13,11 +11,8 @@ export function SettingsModal({
   const [vriRate, setVriRate] = useState(String(settings.vriRate ?? 0.11));
   const [surgeRate, setSurgeRate] = useState(String(settings.surgeRate ?? 0.14));
   const [shiftTargetHours, setShiftTargetHours] = useState(String(settings.shiftTargetHours ?? 8));
-  const [biweeklyGoal, setBiweeklyGoal] = useState(String(settings.biweeklyGoal ?? 500));
-  const [monthlyGoal, setMonthlyGoal] = useState(String(settings.monthlyGoal ?? 1000));
   const [minCallSeconds, setMinCallSeconds] = useState(String(settings.minCallSeconds ?? 10));
   const [browserFilter, setBrowserFilter] = useState(settings.browserFilter || 'any');
-  const [portalTodayInput, setPortalTodayInput] = useState(totalEarnedToday.toFixed(2));
   const [confirmReset, setConfirmReset] = useState(false);
 
   const handleSave = (e) => {
@@ -26,25 +21,16 @@ export function SettingsModal({
     const parsedVri = Math.max(0.01, parseFloat(vriRate) || parsedOpi);
     const parsedSurge = Math.max(0.01, parseFloat(surgeRate) || parsedOpi);
     const parsedShiftHrs = Math.min(16, Math.max(1, parseFloat(shiftTargetHours) || 8));
-    const parsedBiweekly = Math.max(10, parseFloat(biweeklyGoal) || 500);
-    const parsedMonthly = Math.max(10, parseFloat(monthlyGoal) || 1000);
     const parsedMin = Math.min(60, Math.max(3, parseInt(minCallSeconds, 10) || 10));
-    const parsedPortalToday = parseFloat(portalTodayInput);
 
     onUpdateSettings({
       opiRate: parsedOpi,
       vriRate: parsedVri,
       surgeRate: parsedSurge,
       shiftTargetHours: parsedShiftHrs,
-      biweeklyGoal: parsedBiweekly,
-      monthlyGoal: parsedMonthly,
       minCallSeconds: parsedMin,
       browserFilter,
     });
-
-    if (!isNaN(parsedPortalToday) && Math.abs(parsedPortalToday - totalEarnedToday) >= 0.005) {
-      onSetExactTodayEarnings(parsedPortalToday);
-    }
 
     onClose();
   };
@@ -116,74 +102,27 @@ export function SettingsModal({
             </div>
           </div>
 
-          {/* Group 2: Default Shift & Paycheck Goals */}
-          <div style={{ paddingTop: '0.85rem', borderTop: '1px solid var(--border-subtle)' }}>
-            <div className="section-label" style={{ marginBottom: '0.5rem' }}>
-              Default Shift &amp; Paycheck Goals
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.6rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
-                  Daily Shift (h)
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="1"
-                  max="16"
-                  className="input font-mono"
-                  value={shiftTargetHours}
-                  onChange={(e) => setShiftTargetHours(e.target.value)}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
-                  14-Day Goal ($)
-                </label>
-                <input
-                  type="number"
-                  step="10"
-                  min="10"
-                  className="input font-mono"
-                  value={biweeklyGoal}
-                  onChange={(e) => setBiweeklyGoal(e.target.value)}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
-                  2-Cycle Month ($)
-                </label>
-                <input
-                  type="number"
-                  step="10"
-                  min="10"
-                  className="input font-mono"
-                  value={monthlyGoal}
-                  onChange={(e) => setMonthlyGoal(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Group 3: Quick Today Balance Override */}
+          {/* Group 2: Default Shift Hours */}
           <div style={{ paddingTop: '0.85rem', borderTop: '1px solid var(--border-subtle)' }}>
             <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
-              Adjust Today&apos;s Earned Total Only ($)
+              Default Daily Shift Length (hours)
             </label>
             <p style={{ margin: '0 0 0.45rem', fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-              Updates today&apos;s dollar total directly (and adjusts today&apos;s remaining hours). To sync your full 14-day cycle balance, use <strong>Update Balance</strong> on the dashboard.
+              Used when Pace Planner isn&apos;t set to Auto-Fit. To edit your <strong>Paycheck Goal</strong> or <strong>Portal Balance</strong>, click them directly in Section 02.
             </p>
             <input
               type="number"
-              step="0.01"
-              min="0"
+              step="0.5"
+              min="1"
+              max="16"
               className="input font-mono"
-              value={portalTodayInput}
-              onChange={(e) => setPortalTodayInput(e.target.value)}
+              style={{ maxWidth: '140px' }}
+              value={shiftTargetHours}
+              onChange={(e) => setShiftTargetHours(e.target.value)}
             />
           </div>
 
-          {/* Group 4: Collapsed Legacy Local-Bridge Options */}
+          {/* Group 3: Collapsed Legacy Local-Bridge Options */}
           <details
             style={{
               borderRadius: '10px',

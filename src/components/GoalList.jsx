@@ -23,15 +23,6 @@ function getCategoryMeta(catId) {
   return GOAL_CATEGORIES.find((c) => c.id === catId) || GOAL_CATEGORIES[2];
 }
 
-function formatTalkMins(totalMins) {
-  const safe = Math.max(0, Math.round(totalMins || 0));
-  const h = Math.floor(safe / 60);
-  const m = safe % 60;
-  if (h === 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
-  return `${h}h ${m}m`;
-}
-
 function GoalItemRow({ goal, isActiveGoal, isCallActive, onEditGoal, onDeleteGoal }) {
   const barTrackRef = useRef(null);
   const prevAmountRef = useRef(goal.earnedAmount);
@@ -279,25 +270,6 @@ function GoalItemRow({ goal, isActiveGoal, isCallActive, onEditGoal, onDeleteGoa
           }}
         />
       </div>
-
-      {isActiveGoal && !goal.isFunded && goal.remainingDollars > 0 && (
-        <div
-          className="font-mono"
-          style={{
-            marginTop: '0.35rem',
-            fontSize: '0.73rem',
-            color: 'var(--text-secondary)',
-          }}
-        >
-          <strong style={{ color: '#f8fafc' }}>${goal.remainingDollars.toFixed(2)}</strong> left · ~
-          {formatTalkMins(goal.remainingTalkMins)} talk time
-          {showWithToday && !goal.finishesToday && (
-            <span style={{ color: '#2dd4bf' }}>
-              {' '}· reaches {Math.round(goal.withTodayPct)}% by end of today
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

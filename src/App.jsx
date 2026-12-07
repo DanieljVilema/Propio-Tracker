@@ -5,10 +5,6 @@ import {
   LogIn,
   LogOut,
   CloudCheck,
-  PictureInPicture2,
-  Sparkles,
-  Phone,
-  PhoneOff,
   LayoutDashboard,
   Trophy,
 } from 'lucide-react';
@@ -107,101 +103,6 @@ function computeSplitCallEarnings(startMs, endMs, baseRate, rateWindow, todayISO
   const earnings = (normalSec / 60) * baseRate + (boostedSec / 60) * boostRate;
   const effectiveRate = totalSec > 0 ? (earnings / totalSec) * 60 : baseRate;
   return { earnings, boostedSec, effectiveRate };
-}
-
-function buildDemoDataset(todayISO, settings) {
-  const rate = Number(settings?.opiRate || 0.11);
-  const vriRate = Number(settings?.vriRate || rate);
-  const refDate = parseLocalISO(todayISO) || new Date();
-  const period = getTwoCyclePeriod(refDate, settings?.cycleAnchorISO || DEFAULT_CYCLE_ANCHOR_ISO);
-  const days = getDaysInRange(period.start, period.end);
-  const todayIdx = Math.max(0, days.indexOf(todayISO));
-
-  const sampleHoursPattern = [7.5, 8.2, 6.8, 8.5, 7.2, 0, 0, 7.8, 8.6, 7.0, 7.6, 8.1];
-  const history = {};
-
-  for (let i = 0; i < todayIdx; i++) {
-    const dStr = days[i];
-    const dow = new Date(`${dStr}T12:00:00`).getDay();
-    if (dow === 0 || dow === 6) {
-      if (dow === 6 && i === 0) {
-        const hrs = 4.0;
-        history[dStr] = {
-          earnings: Number((hrs * 60 * rate).toFixed(2)),
-          seconds: Math.round(hrs * 3600),
-          opiSeconds: Math.round(hrs * 2400),
-          vriSeconds: Math.round(hrs * 1200),
-          callsCount: 9,
-        };
-      }
-      continue;
-    }
-    const hrs = sampleHoursPattern[i % sampleHoursPattern.length] || 7.5;
-    history[dStr] = {
-      earnings: Number((hrs * 60 * rate).toFixed(2)),
-      seconds: Math.round(hrs * 3600),
-      opiSeconds: Math.round(hrs * 2700),
-      vriSeconds: Math.round(hrs * 900),
-      callsCount: Math.round(hrs * 2.3),
-    };
-  }
-
-  const now = Date.now();
-  const demoCalls = [
-    {
-      id: 'demo-call-1',
-      startTimeMs: now - 3.6 * 3600 * 1000,
-      endTimeMs: now - 2.9 * 3600 * 1000,
-      durationSec: 42 * 60,
-      type: 'OPI',
-      surge: false,
-      source: 'AUTO',
-      rate,
-      earnings: 42 * rate,
-    },
-    {
-      id: 'demo-call-2',
-      startTimeMs: now - 2.5 * 3600 * 1000,
-      endTimeMs: now - 1.75 * 3600 * 1000,
-      durationSec: 45 * 60,
-      type: 'VRI',
-      surge: false,
-      source: 'AUTO',
-      rate: vriRate,
-      earnings: 45 * vriRate,
-    },
-    {
-      id: 'demo-call-3',
-      startTimeMs: now - 1.4 * 3600 * 1000,
-      endTimeMs: now - 0.55 * 3600 * 1000,
-      durationSec: 51 * 60,
-      type: 'OPI',
-      surge: false,
-      source: 'AUTO',
-      rate,
-      earnings: 51 * rate,
-    },
-    {
-      id: 'demo-call-4',
-      startTimeMs: now - 32 * 60 * 1000,
-      endTimeMs: now - 6 * 60 * 1000,
-      durationSec: 26 * 60,
-      type: 'VRI',
-      surge: false,
-      source: 'AUTO',
-      rate: vriRate,
-      earnings: 26 * vriRate,
-    },
-  ];
-
-  // Clean $600 paycheck breakdown by category (sums neatly to $600)
-  const demoGoals = [
-    { id: 'demo-goal-1', name: 'Rent & Internet', category: 'bills', cost: 280 },
-    { id: 'demo-goal-2', name: 'Emergency Savings', category: 'savings', cost: 180 },
-    { id: 'demo-goal-3', name: 'New Headset', category: 'reward', cost: 140 },
-  ];
-
-  return { history, demoCalls, demoGoals, demoPaycheckGoal: 600 };
 }
 
 function loadJson(key, fallback) {
@@ -348,21 +249,6 @@ export default function App() {
     () => localStorage.getItem('propio_autofit_goal_v2') === 'true'
   );
 
-  // --- Non-Destructive Demo Preview State (Zero localStorage / Firestore writes) ---
-  const [isDemoMode, setIsDemoMode] = useState(false);
-  const [demoCallsToday, setDemoCallsToday] = useState([]);
-  const [demoHistory, setDemoHistory] = useState({});
-  const [demoGoals, setDemoGoals] = useState([]);
-  const [demoGoalByMode, setDemoGoalByMode] = useState({ biweekly: 600, monthly: 1200 });
-  const [demoPlannedDaysByMode, setDemoPlannedDaysByMode] = useState({
-    biweekly: null,
-    monthly: null,
-  });
-  const [demoCycleAnchorISO, setDemoCycleAnchorISO] = useState(null);
-  const [demoCyclePriorAdj, setDemoCyclePriorAdj] = useState(0);
-  const [demoManualAdj, setDemoManualAdj] = useState(0);
-  const [demoManualSecAdj, setDemoManualSecAdj] = useState(0);
-
   // Lightweight 1s clock tick only while a Rate Window is configured
   useEffect(() => {
     if (!rateWindow) return undefined;
@@ -413,27 +299,21 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const activeCallsToday = isDemoMode ? demoCallsToday : callsToday;
-  const activeManualAdj = isDemoMode ? demoManualAdj : manualAdjustment;
-  const activeManualSecAdj = isDemoMode ? demoManualSecAdj : manualSecondsAdj;
-  const activeDailyHistory = isDemoMode ? demoHistory : localDailyHistory;
-  const activeGoals = isDemoMode ? demoGoals : goals;
-
-  // Aggregate today's completed calls + adjustments (real vs demo)
+  // Aggregate today's completed calls + adjustments
   const completedStatsToday = useMemo(() => {
     let opiSeconds = 0;
     let vriSeconds = 0;
     let callEarnings = 0;
 
-    activeCallsToday.forEach((c) => {
+    callsToday.forEach((c) => {
       if (c.type === 'VRI') vriSeconds += c.durationSec;
       else opiSeconds += c.durationSec;
       callEarnings += c.earnings;
     });
 
     const rawSeconds = opiSeconds + vriSeconds;
-    const seconds = Math.max(0, rawSeconds + activeManualSecAdj);
-    const earnings = Math.max(0, callEarnings + activeManualAdj);
+    const seconds = Math.max(0, rawSeconds + manualSecondsAdj);
+    const earnings = Math.max(0, callEarnings + manualAdjustment);
 
     return {
       callEarnings,
@@ -442,33 +322,11 @@ export default function App() {
       seconds,
       opiSeconds,
       vriSeconds,
-      callsCount: activeCallsToday.length,
-    };
-  }, [activeCallsToday, activeManualAdj, activeManualSecAdj]);
-
-  // Real user completed stats (for safe persistence/cloud sync, unaffected by Demo Mode)
-  const realCompletedStatsToday = useMemo(() => {
-    let opiSeconds = 0;
-    let vriSeconds = 0;
-    let callEarnings = 0;
-    callsToday.forEach((c) => {
-      if (c.type === 'VRI') vriSeconds += c.durationSec;
-      else opiSeconds += c.durationSec;
-      callEarnings += c.earnings;
-    });
-    const rawSeconds = opiSeconds + vriSeconds;
-    return {
-      callEarnings,
-      rawSeconds,
-      earnings: Math.max(0, callEarnings + manualAdjustment),
-      seconds: Math.max(0, rawSeconds + manualSecondsAdj),
-      opiSeconds,
-      vriSeconds,
       callsCount: callsToday.length,
     };
   }, [callsToday, manualAdjustment, manualSecondsAdj]);
 
-  // Persist real user's session & update localDailyHistory
+  // Persist user's session & update localDailyHistory
   useEffect(() => {
     localStorage.setItem('propio_active_iso_v2', todayISO);
     localStorage.setItem('propio_today_calls_v2', JSON.stringify(callsToday));
@@ -479,20 +337,19 @@ export default function App() {
       const next = {
         ...prev,
         [todayISO]: {
-          earnings: realCompletedStatsToday.earnings,
-          seconds: realCompletedStatsToday.seconds,
-          opiSeconds: realCompletedStatsToday.opiSeconds,
-          vriSeconds: realCompletedStatsToday.vriSeconds,
-          callsCount: realCompletedStatsToday.callsCount,
+          earnings: completedStatsToday.earnings,
+          seconds: completedStatsToday.seconds,
+          opiSeconds: completedStatsToday.opiSeconds,
+          vriSeconds: completedStatsToday.vriSeconds,
+          callsCount: completedStatsToday.callsCount,
         },
       };
       localStorage.setItem('propio_local_daily_v2', JSON.stringify(next));
       return next;
     });
-  }, [todayISO, callsToday, manualAdjustment, manualSecondsAdj, realCompletedStatsToday]);
+  }, [todayISO, callsToday, manualAdjustment, manualSecondsAdj, completedStatsToday]);
 
   useEffect(() => {
-    if (isDemoMode) return;
     localStorage.setItem('propio_settings_v2', JSON.stringify(settings));
     localStorage.setItem('propio_goals', JSON.stringify(goals));
     localStorage.setItem('propio_auto_armed_v2', String(isAutoArmed));
@@ -513,17 +370,16 @@ export default function App() {
     includeRestOfToday,
     isAutoFitGoal,
     rateWindow,
-    isDemoMode,
   ]);
 
-  // Automatic cloud sync whenever real user's completed totals change
+  // Automatic cloud sync whenever completed totals change
   const syncTimeoutRef = useRef(null);
   useEffect(() => {
-    if (!user || isDemoMode) return;
+    if (!user) return;
     if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
     syncTimeoutRef.current = setTimeout(async () => {
       try {
-        await syncDaySummary(user, myFriendCode, todayISO, realCompletedStatsToday);
+        await syncDaySummary(user, myFriendCode, todayISO, completedStatsToday);
         setCloudSyncedPulse(true);
         setTimeout(() => setCloudSyncedPulse(false), 2000);
       } catch (err) {
@@ -531,7 +387,7 @@ export default function App() {
       }
     }, 600);
     return () => clearTimeout(syncTimeoutRef.current);
-  }, [user, myFriendCode, todayISO, realCompletedStatsToday, isDemoMode]);
+  }, [user, myFriendCode, todayISO, completedStatsToday]);
 
   // Local midnight rollover
   useEffect(() => {
@@ -602,11 +458,7 @@ export default function App() {
         earnings,
       };
 
-      if (isDemoMode) {
-        setDemoCallsToday((prev) => [...prev, newCall]);
-      } else {
-        setCallsToday((prev) => [...prev, newCall]);
-      }
+      setCallsToday((prev) => [...prev, newCall]);
       setIsCallActive(false);
       setActiveCallStartMs(null);
       setDurationSeconds(0);
@@ -620,7 +472,6 @@ export default function App() {
       getBaseRate,
       rateWindow,
       todayISO,
-      isDemoMode,
     ]
   );
 
@@ -682,28 +533,11 @@ export default function App() {
   };
 
   const handleDeleteLoggedCall = (id) => {
-    if (isDemoMode) {
-      setDemoCallsToday((prev) => prev.filter((c) => c.id !== id));
-    } else {
-      setCallsToday((prev) => prev.filter((c) => c.id !== id));
-    }
+    setCallsToday((prev) => prev.filter((c) => c.id !== id));
   };
 
-  const handleSetExactTodayEarnings = useCallback(
-    (exactPortalDollars) => {
-      const target = Math.max(0, Number(exactPortalDollars) || 0);
-      const newAdj = target - completedStatsToday.callEarnings - currentSessionEarnings;
-      if (isDemoMode) setDemoManualAdj(Number(newAdj.toFixed(4)));
-      else setManualAdjustment(Number(newAdj.toFixed(4)));
-    },
-    [completedStatsToday.callEarnings, currentSessionEarnings, isDemoMode]
-  );
-
   const currentModeKey = settings.payCycleMode === 'monthly' ? 'monthly' : 'biweekly';
-  const activeCycleAnchorISO =
-    isDemoMode && demoCycleAnchorISO
-      ? demoCycleAnchorISO
-      : settings.cycleAnchorISO || DEFAULT_CYCLE_ANCHOR_ISO;
+  const activeCycleAnchorISO = settings.cycleAnchorISO || DEFAULT_CYCLE_ANCHOR_ISO;
 
   const { biweeklyPeriod, twoCyclePeriod, current14dStartISO } = useMemo(() => {
     const refDate = parseLocalISO(todayISO) || new Date();
@@ -717,7 +551,6 @@ export default function App() {
   }, [todayISO, activeCycleAnchorISO]);
 
   const activeCyclePriorAdj = useMemo(() => {
-    if (isDemoMode) return demoCyclePriorAdj;
     if (currentModeKey === 'monthly') {
       return (
         Number(cyclePriorAdjMap[twoCyclePeriod.cycle1StartISO] || 0) +
@@ -725,21 +558,15 @@ export default function App() {
       );
     }
     return Number(cyclePriorAdjMap[current14dStartISO] || 0);
-  }, [isDemoMode, demoCyclePriorAdj, currentModeKey, cyclePriorAdjMap, twoCyclePeriod, current14dStartISO]);
+  }, [currentModeKey, cyclePriorAdjMap, twoCyclePeriod, current14dStartISO]);
 
-  const activePlannedFutureDays = isDemoMode
-    ? demoPlannedDaysByMode[currentModeKey]
-    : plannedDaysByMode[currentModeKey];
+  const activePlannedFutureDays = plannedDaysByMode[currentModeKey];
 
   const handleChangePlannedFutureDays = useCallback(
     (val) => {
-      if (isDemoMode) {
-        setDemoPlannedDaysByMode((prev) => ({ ...prev, [currentModeKey]: val }));
-      } else {
-        setPlannedDaysByMode((prev) => ({ ...prev, [currentModeKey]: val }));
-      }
+      setPlannedDaysByMode((prev) => ({ ...prev, [currentModeKey]: val }));
     },
-    [isDemoMode, currentModeKey]
+    [currentModeKey]
   );
 
   const handleSyncPortalProgress = useCallback(
@@ -755,7 +582,7 @@ export default function App() {
       let priorHistorySum = 0;
       for (const d of days) {
         if (d < todayISO) {
-          priorHistorySum += Number(activeDailyHistory?.[d]?.earnings || 0);
+          priorHistorySum += Number(localDailyHistory?.[d]?.earnings || 0);
         }
       }
 
@@ -780,40 +607,32 @@ export default function App() {
       const newManualSecAdj = Math.round(targetTodaySec - rawTrackedSec);
       const priorCycleDollars = Math.max(0, safeCycleTotal - todayDollars);
       const otherCycleAdj =
-        !isDemoMode &&
-          currentModeKey === 'monthly' &&
-          current14dStartISO === twoCyclePeriod.cycle2StartISO
+        currentModeKey === 'monthly' &&
+        current14dStartISO === twoCyclePeriod.cycle2StartISO
           ? Number(cyclePriorAdjMap[twoCyclePeriod.cycle1StartISO] || 0)
           : 0;
       const newPriorAdj = Number(
         (priorCycleDollars - priorHistorySum - otherCycleAdj).toFixed(4)
       );
 
-      if (isDemoMode) {
-        setDemoManualAdj(newManualAdj);
-        setDemoManualSecAdj(newManualSecAdj);
-        setDemoCyclePriorAdj(newPriorAdj);
-      } else {
-        setManualAdjustment(newManualAdj);
-        setManualSecondsAdj(newManualSecAdj);
-        setCyclePriorAdjMap((prev) => ({
-          ...prev,
-          [current14dStartISO]: newPriorAdj,
-        }));
-      }
+      setManualAdjustment(newManualAdj);
+      setManualSecondsAdj(newManualSecAdj);
+      setCyclePriorAdjMap((prev) => ({
+        ...prev,
+        [current14dStartISO]: newPriorAdj,
+      }));
     },
     [
       currentModeKey,
       twoCyclePeriod,
       biweeklyPeriod,
       todayISO,
-      activeDailyHistory,
+      localDailyHistory,
       completedStatsToday.rawSeconds,
       completedStatsToday.callEarnings,
       durationSeconds,
       currentSessionEarnings,
       settings.opiRate,
-      isDemoMode,
       current14dStartISO,
       cyclePriorAdjMap,
     ]
@@ -822,10 +641,6 @@ export default function App() {
   const handleChangeCycleAnchor = useCallback(
     (newAnchorISO) => {
       if (!parseLocalISO(newAnchorISO)) return;
-      if (isDemoMode) {
-        setDemoCycleAnchorISO(newAnchorISO);
-        return;
-      }
       const refDate = parseLocalISO(todayISO) || new Date();
       const oldStart = getBiweeklyPeriod(refDate, activeCycleAnchorISO).startISO;
       const newStart = getBiweeklyPeriod(refDate, newAnchorISO).startISO;
@@ -844,34 +659,22 @@ export default function App() {
       setSettings(merged);
       if (user) syncUserPreferences(user, { goals, settings: merged });
     },
-    [isDemoMode, todayISO, activeCycleAnchorISO, settings, user, goals]
+    [todayISO, activeCycleAnchorISO, settings, user, goals]
   );
 
   const handleAddGoal = (goal) => {
-    if (isDemoMode) {
-      setDemoGoals((prev) => [...prev, { ...goal, id: crypto.randomUUID() }]);
-      return;
-    }
     const updated = [...goals, { ...goal, id: crypto.randomUUID() }];
     setGoals(updated);
     if (user) syncUserPreferences(user, { goals: updated, settings });
   };
 
   const handleDeleteGoal = (id) => {
-    if (isDemoMode) {
-      setDemoGoals((prev) => prev.filter((g) => g.id !== id));
-      return;
-    }
     const updated = goals.filter((g) => g.id !== id);
     setGoals(updated);
     if (user) syncUserPreferences(user, { goals: updated, settings });
   };
 
   const handleEditGoal = (id, patch) => {
-    if (isDemoMode) {
-      setDemoGoals((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
-      return;
-    }
     const updated = goals.map((g) => (g.id === id ? { ...g, ...patch } : g));
     setGoals(updated);
     if (user) syncUserPreferences(user, { goals: updated, settings });
@@ -880,7 +683,7 @@ export default function App() {
   const handleUpdateSettings = (partialOrFull) => {
     const merged = { ...settings, ...partialOrFull };
     setSettings(merged);
-    if (user && !isDemoMode) syncUserPreferences(user, { goals, settings: merged });
+    if (user) syncUserPreferences(user, { goals, settings: merged });
   };
 
   const handleResetToday = () => {
@@ -889,15 +692,9 @@ export default function App() {
     setActiveCallStartMs(null);
     setDurationSeconds(0);
     setCurrentSessionEarnings(0);
-    if (isDemoMode) {
-      setDemoCallsToday([]);
-      setDemoManualAdj(0);
-      setDemoManualSecAdj(0);
-    } else {
-      setCallsToday([]);
-      setManualAdjustment(0);
-      setManualSecondsAdj(0);
-    }
+    setCallsToday([]);
+    setManualAdjustment(0);
+    setManualSecondsAdj(0);
   };
 
   const handleResetProjection = useCallback(() => {
@@ -945,10 +742,6 @@ export default function App() {
   const handleSetCycleGoal = useCallback(
     (newGoalAmount) => {
       const safeVal = Math.max(10, Math.round(Number(newGoalAmount) || 0));
-      if (isDemoMode) {
-        setDemoGoalByMode((prev) => ({ ...prev, [currentModeKey]: safeVal }));
-        return;
-      }
       if (currentModeKey === 'monthly') {
         handleUpdateSettings({ monthlyGoal: safeVal });
       } else {
@@ -956,47 +749,8 @@ export default function App() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isDemoMode, currentModeKey, settings, goals, user]
+    [currentModeKey, settings, goals, user]
   );
-
-  const handleToggleDemoMode = () => {
-    if (isDemoMode) {
-      setIsDemoMode(false);
-      setIsCallActive(false);
-      setActiveCallStartMs(null);
-      setDurationSeconds(0);
-      setCurrentSessionEarnings(0);
-      setDemoCycleAnchorISO(null);
-      setIsAutoFitGoal(localStorage.getItem('propio_autofit_goal_v2') === 'true');
-      return;
-    }
-    const dataset = buildDemoDataset(todayISO, settings);
-    setDemoHistory(dataset.history);
-    setDemoCallsToday(dataset.demoCalls);
-    setDemoGoals(dataset.demoGoals);
-    setDemoGoalByMode({ biweekly: dataset.demoPaycheckGoal, monthly: 1200 });
-    setDemoPlannedDaysByMode({ biweekly: null, monthly: null });
-    setDemoCycleAnchorISO(null);
-    setDemoCyclePriorAdj(0);
-    setDemoManualAdj(0);
-    setDemoManualSecAdj(0);
-    setSimHoursPerDay(null);
-    setIncludeRestOfToday(true);
-    setIsAutoFitGoal(false);
-    setIsDemoMode(true);
-  };
-
-  const handleSimulateLiveCall = () => {
-    if (isCallActive) {
-      handleStopCall();
-      return;
-    }
-    // Start a live call already 3m 42s in progress so ticker & projection react immediately
-    setActiveCallStartMs(Date.now() - 222 * 1000);
-    setActiveCallType('OPI');
-    setActiveCallSource('MANUAL');
-    setIsCallActive(true);
-  };
 
   const handleGoogleSignIn = async () => {
     setAuthBannerError(null);
@@ -1007,22 +761,20 @@ export default function App() {
   const totalEarnedToday = completedStatsToday.earnings + currentSessionEarnings;
   const totalSecondsToday = completedStatsToday.seconds + durationSeconds;
 
-  const effectivePaycheckGoal = isDemoMode
-    ? demoGoalByMode[currentModeKey]
-    : Number(
-      currentModeKey === 'monthly'
-        ? settings.monthlyGoal ?? 1200
-        : settings.biweeklyGoal ?? 600
-    );
+  const effectivePaycheckGoal = Number(
+    currentModeKey === 'monthly'
+      ? settings.monthlyGoal ?? 1200
+      : settings.biweeklyGoal ?? 600
+  );
 
   // Single source of truth for Paycheck Goal & Pace Simulator (shared with Floating Buddy)
   const payPeriodSnap = useMemo(() => {
     const mergedHistory = {
-      ...(activeDailyHistory || {}),
+      ...(localDailyHistory || {}),
       [todayISO]: {
         earnings: totalEarnedToday,
         seconds: totalSecondsToday,
-        callsCount: activeCallsToday.length,
+        callsCount: callsToday.length,
       },
     };
     return computePayPeriodSnapshot({
@@ -1039,14 +791,14 @@ export default function App() {
       includeRestOfToday,
       simHoursPerDay,
       isAutoFitGoal,
-      goals: activeGoals,
+      goals,
     });
   }, [
-    activeDailyHistory,
+    localDailyHistory,
     todayISO,
     totalEarnedToday,
     totalSecondsToday,
-    activeCallsToday.length,
+    callsToday.length,
     currentModeKey,
     activeCycleAnchorISO,
     effectivePaycheckGoal,
@@ -1059,10 +811,9 @@ export default function App() {
     includeRestOfToday,
     simHoursPerDay,
     isAutoFitGoal,
-    activeGoals,
+    goals,
   ]);
 
-  const activePeriodEarned = payPeriodSnap.periodEarnedSoFar;
   const activeTodayTargetHours =
     payPeriodSnap.activeSimHours || Math.max(1, Number(settings.shiftTargetHours || 8));
   const dailyGoalDollars = Number((activeTodayTargetHours * 60 * settings.opiRate).toFixed(2));
@@ -1084,8 +835,6 @@ export default function App() {
     simHoursPerDay !== null ||
     !includeRestOfToday ||
     isAutoFitGoal;
-  const hasUnassignedTodayHoursHint =
-    totalEarnedToday > 25 && totalSecondsToday < 60 && !isCallActive;
 
   // Live Browser Tab Title (visible even while working inside Propio's tab!)
   useEffect(() => {
@@ -1136,46 +885,10 @@ export default function App() {
 
         <div className="topbar-actions">
           <button
-            onClick={handleToggleDemoMode}
-            className={`ghost-action ${isDemoMode ? 'active' : ''}`}
-            style={
-              isDemoMode
-                ? { background: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8' }
-                : undefined
-            }
-            title="Preview realistic 14-day projections & live call simulation without changing your real data"
-          >
-            <Sparkles size={13} />
-            Demo
-          </button>
-
-          <button
-            onClick={buddy.openBuddy}
-            className={`ghost-action ${buddy.isBuddyOpen ? 'active' : ''}`}
-            title="Pop out Always-on-Top Floating Buddy over your portal"
-          >
-            <PictureInPicture2 size={14} />
-            Buddy
-          </button>
-
-          <button
-            onClick={() => setShowBridgeModal(true)}
-            className={`ghost-action ${bridgeConnected ? (isAutoArmed ? 'active' : 'warn') : ''
-              }`}
-            title="Hands-free Edge extension & bridge setup"
-          >
-            <span
-              className={`status-dot ${bridgeConnected ? (isAutoArmed ? 'green' : 'amber') : 'muted'
-                }`}
-            />
-            {bridgeConnected ? (isAutoArmed ? 'Auto' : 'Paused') : 'Auto'}
-          </button>
-
-          <button
             onClick={() => setShowSettingsModal(true)}
             className="ghost-action"
-            style={{ padding: '0.35rem 0.6rem', fontSize: '0.78rem' }}
-            title="Edit OPI/VRI rates, shift defaults, and today's balance"
+            style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
+            title="Edit OPI/VRI pay rates and default shift hours"
           >
             <Settings size={14} />
             Settings
@@ -1221,46 +934,6 @@ export default function App() {
         </div>
       </header>
 
-      {isDemoMode && (
-        <div className="demo-banner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#e2e8f0' }}>
-            <Sparkles size={14} color="#38bdf8" />
-            <span>
-              <strong style={{ color: '#38bdf8' }}>Demo Preview</strong> · Sample 14-day data (your real storage &amp; cloud sync are paused)
-            </span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={handleSimulateLiveCall}
-              className={`btn ${isCallActive ? 'btn-danger' : 'btn-call'}`}
-              style={{ padding: '0.32rem 0.72rem', fontSize: '0.75rem' }}
-            >
-              {isCallActive ? <PhoneOff size={12} /> : <Phone size={12} />}
-              {isCallActive ? 'Stop Sim Call' : 'Simulate Live Call'}
-            </button>
-            <button
-              type="button"
-              onClick={buddy.toggleInPagePreview}
-              className={`pill-btn ${buddy.inPageFallbackOpen ? 'live' : ''}`}
-              style={{ padding: '0.3rem 0.65rem', fontSize: '0.74rem' }}
-              title="Preview Floating Buddy right inside this window"
-            >
-              <PictureInPicture2 size={12} />
-              {buddy.inPageFallbackOpen ? 'Hide Buddy' : 'Preview Buddy'}
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleDemoMode}
-              className="ghost-action"
-              style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
-            >
-              Exit Demo
-            </button>
-          </div>
-        </div>
-      )}
-
       {authBannerError && (
         <div
           style={{
@@ -1292,9 +965,9 @@ export default function App() {
           todayISO={todayISO}
           totalEarnedToday={totalEarnedToday}
           totalSecondsToday={totalSecondsToday}
-          localDailyHistory={activeDailyHistory}
+          localDailyHistory={localDailyHistory}
           payPeriodSnap={payPeriodSnap}
-          callsToday={activeCallsToday}
+          callsToday={callsToday}
           isCallActive={isCallActive}
           activeCallType={activeCallType}
           isActiveCallBoosted={isActiveCallBoosted}
@@ -1310,11 +983,12 @@ export default function App() {
           onChangeCycleAnchor={handleChangeCycleAnchor}
           onSetCycleGoal={handleSetCycleGoal}
           onSyncPortalProgress={handleSyncPortalProgress}
-          hasUnassignedTodayHoursHint={hasUnassignedTodayHoursHint}
-          goals={activeGoals}
+          goals={goals}
           verifyingCall={verifyingCall}
           bridgeConnected={bridgeConnected}
           isAutoArmed={isAutoArmed}
+          isBuddyOpen={buddy.isBuddyOpen}
+          onOpenBuddy={buddy.openBuddy}
           onOpenAutoModal={() => setShowBridgeModal(true)}
           onOpenSettings={() => setShowSettingsModal(true)}
           onStartManualCall={handleStartManualCall}
@@ -1339,18 +1013,16 @@ export default function App() {
         <InterpreterLeagueView
           user={user}
           myFriendCode={myFriendCode}
-          localDailyHistory={activeDailyHistory}
-          cyclePriorAdjMap={
-            isDemoMode ? { [current14dStartISO]: demoCyclePriorAdj } : cyclePriorAdjMap
-          }
-          isDemoMode={isDemoMode}
+          localDailyHistory={localDailyHistory}
+          cyclePriorAdjMap={cyclePriorAdjMap}
+          isDemoMode={false}
           todayISO={todayISO}
           liveTodayEntry={{
             earnings: totalEarnedToday,
             seconds: totalSecondsToday,
             opiSeconds: completedStatsToday.opiSeconds,
             vriSeconds: completedStatsToday.vriSeconds,
-            callsCount: activeCallsToday.length,
+            callsCount: callsToday.length,
           }}
           initialFriendCodeInput={pendingFriendCode}
           onSignInGoogle={handleGoogleSignIn}
@@ -1375,8 +1047,6 @@ export default function App() {
         <SettingsModal
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
-          totalEarnedToday={totalEarnedToday}
-          onSetExactTodayEarnings={handleSetExactTodayEarnings}
           onResetToday={handleResetToday}
           onClose={() => setShowSettingsModal(false)}
         />
@@ -1386,7 +1056,6 @@ export default function App() {
         buddy={buddy}
         totalEarnedToday={totalEarnedToday}
         totalSecondsToday={totalSecondsToday}
-        activePeriodEarned={activePeriodEarned}
         dailyGoalDollars={dailyGoalDollars}
         dailyTargetHours={activeTodayTargetHours}
         dailyTargetLabel={payPeriodSnap.activeSimHoursLabel}

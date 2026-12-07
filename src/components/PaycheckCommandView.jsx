@@ -20,6 +20,7 @@ import {
   Plus,
   Calendar,
   Cpu,
+  PictureInPicture2,
 } from 'lucide-react';
 import { GoalList } from './GoalList';
 import { computePayPeriodSnapshot, formatHoursClean } from '../utils/payPeriodEngine';
@@ -139,6 +140,8 @@ export function PaycheckCommandView({
   verifyingCall,
   bridgeConnected = false,
   isAutoArmed = true,
+  isBuddyOpen = false,
+  onOpenBuddy,
   onOpenAutoModal,
   onOpenSettings,
   onStartManualCall,
@@ -542,7 +545,10 @@ export function PaycheckCommandView({
             </button>
             <button
               type="button"
-              onClick={() => openSyncPanel('card1')}
+              onClick={() => {
+                openSyncPanel('card2');
+                document.getElementById('paycheck-goal-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
               className={`setup-step-chip ${snap.periodEarnedSoFar > 0 ? 'done' : ''}`}
             >
               {snap.periodEarnedSoFar > 0 ? <Check size={12} /> : null}
@@ -572,16 +578,13 @@ export function PaycheckCommandView({
       )}
 
       {/* =========================================================
-          ZONE 01: LIVE SHIFT & PORTAL SYNC
+          ZONE 01: LIVE SHIFT (TODAY)
          ========================================================= */}
       <div className="zone-block">
         <div className="zone-header">
           <span className="zone-step">01</span>
           <div className="zone-title-wrap">
             <h2 className="zone-title">Live Shift</h2>
-            <p className="zone-desc">
-              Track active calls in real time, schedule temporary boosted rate windows, or sync your portal balance.
-            </p>
           </div>
         </div>
 
@@ -600,7 +603,7 @@ export function PaycheckCommandView({
           }}
         >
           <div className="hero-split">
-            {/* Left: Today's Live Earnings & Call Controls */}
+            {/* Left: What you've earned today + Call controls */}
             <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.05rem' }}>
               <div>
                 <div className="flex-between" style={{ marginBottom: '0.8rem', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -677,9 +680,9 @@ export function PaycheckCommandView({
                           onClick={onOpenSettings}
                           className="ghost-action font-mono"
                           style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                          title="Edit your base OPI / VRI pay rate"
+                          title="Change your base OPI / VRI pay rate"
                         >
-                          Rate: ${settings.opiRate}/m <Pencil size={10} style={{ opacity: 0.7 }} />
+                          Edit Rate (${settings.opiRate}/m)
                         </button>
                         <button
                           type="button"
@@ -692,52 +695,15 @@ export function PaycheckCommandView({
                         </button>
                       </>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={() => openSyncPanel('card1')}
-                      className={`ghost-action ${syncPanelLocation === 'card1' ? 'active' : ''}`}
-                      style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                      title="Enter your current portal balance and today's worked hours"
-                    >
-                      <RefreshCw size={12} /> Update Balance
-                    </button>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.85rem', flexWrap: 'wrap' }}>
                   <FintechMoney amount={totalEarnedToday} size="3.15rem" />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.22rem' }}>
-                    <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                      <strong style={{ color: '#f8fafc' }}>{formatDurationCompact(totalSecondsToday)}</strong> of{' '}
-                      {snap.activeSimHoursLabel} today
-                    </span>
-                    {remainingDollarsToday <= 0.005 && (snap.rawRemainingTodaySeconds || 0) <= 0 ? (
-                      <span
-                        className="font-mono"
-                        style={{ fontSize: '0.8rem', fontWeight: 700, color: '#4ade80' }}
-                      >
-                        ✓ Today&apos;s shift goal complete
-                      </span>
-                    ) : (
-                      <span
-                        className="font-mono"
-                        style={{
-                          fontSize: '0.8rem',
-                          color: isCallActive ? '#2dd4bf' : 'var(--text-secondary)',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        <strong style={{ color: isCallActive ? '#2dd4bf' : '#f8fafc' }}>
-                          {isCallActive
-                            ? formatDurationHMS(snap.rawRemainingTodaySeconds || 0)
-                            : snap.rawRemainingTodayHoursLabel || formatDurationCompact(snap.rawRemainingTodaySeconds || 0)}
-                        </strong>{' '}
-                        left ·{' '}
-                        <strong style={{ color: '#f8fafc' }}>${remainingDollarsToday.toFixed(2)}</strong>
-                      </span>
-                    )}
-                  </div>
+                  <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                    <strong style={{ color: '#f8fafc' }}>{formatDurationCompact(totalSecondsToday)}</strong> of{' '}
+                    {snap.activeSimHoursLabel} worked
+                  </span>
                 </div>
 
                 <div
@@ -786,7 +752,7 @@ export function PaycheckCommandView({
                         fontSize: '0.82rem',
                         padding: '0.46rem 0.8rem',
                       }}
-                      title="Click to switch OPI / VRI"
+                      title="Click to switch between OPI and VRI"
                     >
                       {activeCallType === 'VRI' ? <Video size={14} /> : <Mic size={14} />}
                       {formatDurationHMS(durationSeconds)} · +${currentSessionEarnings.toFixed(2)}
@@ -816,111 +782,181 @@ export function PaycheckCommandView({
                     onClick={() => onStartManualCall(verifyingCall.callType)}
                     className="pill-btn paused font-mono"
                   >
-                    Detecting ({Math.floor(verifyingCall.elapsedSec)}s/{verifyingCall.targetSec}s) · Start
+                    Detecting ({Math.floor(verifyingCall.elapsedSec)}s/{verifyingCall.targetSec}s) · Start Now
                   </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onStartManualCall('OPI')}
-                      className="btn btn-call"
-                      style={{ padding: '0.55rem 1.15rem', fontSize: '0.85rem' }}
-                    >
-                      <Phone size={14} /> Start Call
-                    </button>
-
-                    {bridgeConnected ? (
-                      <button
-                        type="button"
-                        onClick={onOpenAutoModal}
-                        className="pill-btn font-mono"
-                        style={{
-                          borderColor: isAutoArmed ? 'rgba(74, 222, 128, 0.35)' : 'rgba(251, 191, 36, 0.35)',
-                          background: isAutoArmed ? 'rgba(34, 197, 94, 0.08)' : 'rgba(245, 158, 11, 0.1)',
-                          color: isAutoArmed ? '#4ade80' : '#fbbf24',
-                          fontSize: '0.75rem',
-                          padding: '0.45rem 0.72rem',
-                        }}
-                        title="Manage hands-free call detection"
-                      >
-                        <span className={`status-dot ${isAutoArmed ? 'green' : 'amber'}`} />
-                        {isAutoArmed ? 'Auto-Sensor Ready' : 'Auto Paused'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={onOpenAutoModal}
-                        className="btn btn-ghost"
-                        style={{
-                          padding: '0.52rem 0.9rem',
-                          fontSize: '0.8rem',
-                          color: 'var(--text-secondary)',
-                        }}
-                        title="Set up hands-free call detection via the Microsoft Edge extension"
-                      >
-                        <Cpu size={14} color="#38bdf8" /> Hands-Free Setup
-                      </button>
-                    )}
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => onStartManualCall('OPI')}
+                    className="btn btn-call"
+                    style={{ padding: '0.55rem 1.15rem', fontSize: '0.85rem' }}
+                  >
+                    <Phone size={14} /> Start Manual Call
+                  </button>
                 )}
               </div>
             </div>
 
-            {/* Right: Live Motivation Connector */}
+            {/* Right: Dedicated Today Countdown + Active Goal Snapshot */}
             <div className="hero-goal-box">
-              {activeGoal ? (
-                <>
-                  <span className="section-label" style={{ color: '#4ade80' }}>
-                    Currently Funding
-                  </span>
-                  <div style={{ fontSize: '1.12rem', fontWeight: 700, color: '#f8fafc', marginTop: '0.3rem' }}>
-                    {activeGoal.name}
+              <div>
+                <span className="section-label" style={{ color: '#2dd4bf' }}>
+                  Left For Today&apos;s Shift
+                </span>
+                {remainingDollarsToday <= 0.005 && (snap.rawRemainingTodaySeconds || 0) <= 0 ? (
+                  <div
+                    className="font-mono"
+                    style={{ fontSize: '1.35rem', fontWeight: 800, color: '#4ade80', marginTop: '0.3rem' }}
+                  >
+                    ✓ Shift complete
                   </div>
-                  <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginTop: '0.35rem', lineHeight: 1.5 }}>
-                    <strong className="font-mono" style={{ color: '#f8fafc' }}>
-                      ${activeGoal.remainingDollars.toFixed(2)}
-                    </strong>{' '}
-                    left · about{' '}
-                    <strong style={{ color: '#f8fafc' }}>
-                      {formatHoursMinutes(activeGoal.remainingTalkMins)}
-                    </strong>{' '}
-                    of talk time
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.28rem' }}>
+                    <span
+                      className="font-mono"
+                      style={{
+                        fontSize: '1.45rem',
+                        fontWeight: 800,
+                        color: isCallActive ? '#2dd4bf' : '#f8fafc',
+                        fontVariantNumeric: 'tabular-nums',
+                        lineHeight: 1.1,
+                      }}
+                    >
+                      {isCallActive
+                        ? formatDurationHMS(snap.rawRemainingTodaySeconds || 0)
+                        : snap.rawRemainingTodayHoursLabel || formatDurationCompact(snap.rawRemainingTodaySeconds || 0)}
+                    </span>
+                    <span className="font-mono" style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                      (${remainingDollarsToday.toFixed(2)} left)
+                    </span>
                   </div>
-                  <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', fontSize: '0.8rem' }}>
-                    {isCallActive ? (
-                      <span style={{ color: '#4ade80', fontWeight: 600 }}>
-                        ● Live call adding{' '}
-                        <span className="font-mono">+${currentSessionEarnings.toFixed(2)}</span> toward{' '}
+                )}
+              </div>
+
+              <div style={{ marginTop: '0.85rem', paddingTop: '0.8rem', borderTop: '1px solid var(--border-subtle)' }}>
+                {activeGoal ? (
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                      <span className="section-label" style={{ color: '#4ade80' }}>
+                        Currently Funding
+                      </span>
+                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#f8fafc' }}>
                         {activeGoal.name}
                       </span>
-                    ) : activeGoal.willUnlock && activeGoal.unlockLabel ? (
-                      <span style={{ color: '#38bdf8', fontWeight: 600 }}>
-                        Covered by {activeGoal.unlockLabel} at {snap.activeSimHoursLabel}/day
-                      </span>
-                    ) : (
-                      <span style={{ color: 'var(--text-muted)' }}>
-                        Needs <strong style={{ color: '#f8fafc' }}>${activeGoal.shortfallFromPlan.toFixed(0)} more</strong> under your current plan
-                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.3rem', lineHeight: 1.45 }}>
+                      <strong className="font-mono" style={{ color: '#f8fafc' }}>
+                        ${activeGoal.remainingDollars.toFixed(2)}
+                      </strong>{' '}
+                      left · ~<strong style={{ color: '#f8fafc' }}>{formatHoursMinutes(activeGoal.remainingTalkMins)}</strong> talk time
+                    </div>
+                    <div style={{ marginTop: '0.35rem', fontSize: '0.76rem' }}>
+                      {isCallActive ? (
+                        <span style={{ color: '#4ade80', fontWeight: 600 }}>
+                          ● Live call adding <span className="font-mono">+${currentSessionEarnings.toFixed(2)}</span>
+                        </span>
+                      ) : activeGoal.finishesToday ? (
+                        <span style={{ color: '#2dd4bf', fontWeight: 600 }}>
+                          Finishes today when you complete your shift
+                        </span>
+                      ) : activeGoal.willUnlock && activeGoal.unlockLabel ? (
+                        <span style={{ color: '#38bdf8', fontWeight: 600 }}>
+                          Covered by {activeGoal.unlockLabel} at {snap.activeSimHoursLabel}/day
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          Needs <strong style={{ color: '#f8fafc' }}>${activeGoal.shortfallFromPlan.toFixed(0)} more</strong> under current plan
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="section-label" style={{ color: '#4ade80' }}>
+                      Cycle Goal Progress
+                    </span>
+                    <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f8fafc', marginTop: '0.28rem' }}>
+                      {mainGoalRemainingDollars <= 0
+                        ? `$${Math.round(mainGoal)} goal reached!`
+                        : `$${mainGoalRemainingDollars.toFixed(2)} to hit $${Math.round(mainGoal)}`}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                      {mainGoalRemainingDollars <= 0
+                        ? 'Every minute now adds surplus.'
+                        : `~${formatHoursMinutes(mainGoalRemainingMins)} of talk time left this cycle.`}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Dedicated Interpreter Tools Dock: Floating Timer + Hands-Free Auto-Sensor */}
+          <div className="tools-dock">
+            <div className={`tool-tile ${isBuddyOpen ? 'active' : ''}`}>
+              <div className="tool-tile-left">
+                <div className="tool-tile-icon">
+                  <PictureInPicture2 size={16} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc' }}>
+                    Floating Mini-Timer
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                    Stays on top of your portal while you interpret
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenBuddy}
+                className={isBuddyOpen ? 'btn btn-ghost' : 'btn btn-primary'}
+                style={{ padding: '0.36rem 0.72rem', fontSize: '0.75rem', flexShrink: 0 }}
+              >
+                {isBuddyOpen ? 'Close Pop-out' : 'Pop Out'}
+              </button>
+            </div>
+
+            <div className={`tool-tile ${bridgeConnected && isAutoArmed ? 'active' : ''}`}>
+              <div className="tool-tile-left">
+                <div className="tool-tile-icon">
+                  <Cpu size={16} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: '0.82rem',
+                      fontWeight: 700,
+                      color: '#f8fafc',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                    }}
+                  >
+                    {bridgeConnected && (
+                      <span className={`status-dot ${isAutoArmed ? 'green' : 'amber'}`} />
                     )}
+                    {bridgeConnected
+                      ? isAutoArmed
+                        ? 'Auto-Sensor Active'
+                        : 'Auto-Sensor Paused'
+                      : 'Hands-Free Auto-Sensor'}
                   </div>
-                </>
-              ) : (
-                <>
-                  <span className="section-label" style={{ color: '#4ade80' }}>
-                    Cycle Goal Progress
-                  </span>
-                  <div style={{ fontSize: '1.12rem', fontWeight: 700, color: '#f8fafc', marginTop: '0.3rem' }}>
-                    {mainGoalRemainingDollars <= 0
-                      ? `$${Math.round(mainGoal)} goal reached!`
-                      : `$${mainGoalRemainingDollars.toFixed(2)} to hit $${Math.round(mainGoal)}`}
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                    {bridgeConnected
+                      ? 'Starts & stops OPI/VRI calls automatically from your portal'
+                      : 'Free Edge extension tracks OPI & VRI calls automatically'}
                   </div>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
-                    {mainGoalRemainingDollars <= 0
-                      ? 'Every minute now adds pure surplus.'
-                      : `About ${formatHoursMinutes(mainGoalRemainingMins)} of talk time left this cycle.`}
-                  </div>
-                </>
-              )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenAutoModal}
+                className={bridgeConnected ? 'btn btn-ghost' : 'btn btn-primary'}
+                style={{ padding: '0.36rem 0.72rem', fontSize: '0.75rem', flexShrink: 0 }}
+              >
+                {bridgeConnected ? 'Manage' : 'Install Free'}
+              </button>
             </div>
           </div>
 
@@ -1067,9 +1103,6 @@ export function PaycheckCommandView({
           <span className="zone-step">02</span>
           <div className="zone-title-wrap">
             <h2 className="zone-title">Paycheck Pace Planner</h2>
-            <p className="zone-desc">
-              See where your 14-day or 2-cycle paycheck lands and auto-calculate the exact daily hours needed.
-            </p>
           </div>
         </div>
 
@@ -1201,7 +1234,7 @@ export function PaycheckCommandView({
           >
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.85rem', flexWrap: 'wrap' }}>
               <div className="editable-field-group">
-                <span className="editable-field-hint">Earned this cycle · click to update</span>
+                <span className="editable-field-hint">Earned this cycle</span>
                 <button
                   type="button"
                   onClick={() => openSyncPanel('card2')}
@@ -1209,7 +1242,9 @@ export function PaycheckCommandView({
                   title="Click to enter your current portal balance and today's hours"
                 >
                   <FintechMoney amount={snap.periodEarnedSoFar} size="2.25rem" />
-                  <Pencil size={12} style={{ color: '#4ade80', opacity: 0.8 }} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#4ade80', marginLeft: '4px' }}>
+                    Update Balance
+                  </span>
                 </button>
               </div>
 
@@ -1218,7 +1253,7 @@ export function PaycheckCommandView({
               </span>
 
               <div className="editable-field-group">
-                <span className="editable-field-hint">Paycheck goal · click to edit</span>
+                <span className="editable-field-hint">Paycheck goal</span>
                 {editingMainGoal ? (
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: '1.05rem' }}>$</span>
@@ -1261,7 +1296,10 @@ export function PaycheckCommandView({
                     className="main-goal-btn font-mono"
                     title="Click to change your main paycheck goal"
                   >
-                    ${Math.round(mainGoal)} <Pencil size={12} style={{ opacity: 0.7 }} />
+                    ${Math.round(mainGoal)}
+                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#38bdf8', fontFamily: 'inherit' }}>
+                      Edit Goal
+                    </span>
                   </button>
                 )}
               </div>
@@ -1504,17 +1542,14 @@ export function PaycheckCommandView({
                   onClick={() => onToggleIncludeRestOfToday?.(true)}
                   className={`segmented-btn ${includeRestOfToday ? 'active' : ''}`}
                 >
-                  Finish {snap.activeSimHoursLabel} today
-                  {snap.rawRemainingTodayHours > 0
-                    ? ` (+${snap.restOfTodayHoursLabel})`
-                    : ' (full)'}
+                  Include rest of today
                 </button>
                 <button
                   type="button"
                   onClick={() => onToggleIncludeRestOfToday?.(false)}
                   className={`segmented-btn ${!includeRestOfToday ? 'active' : ''}`}
                 >
-                  Done for today (+$0)
+                  Done for today
                 </button>
               </div>
             </div>
@@ -1530,9 +1565,6 @@ export function PaycheckCommandView({
           <span className="zone-step">03</span>
           <div className="zone-title-wrap">
             <h2 className="zone-title">What Your Paycheck Funds</h2>
-            <p className="zone-desc">
-              Split your target paycheck into bills, savings, and rewards so every call pays off a concrete goal.
-            </p>
           </div>
         </div>
 
