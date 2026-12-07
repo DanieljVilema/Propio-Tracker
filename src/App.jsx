@@ -699,13 +699,19 @@ export default function App() {
     if (user) syncUserPreferences(user, { goals: updated, settings });
   };
 
-  const handleMoveGoal = (id, direction) => {
-    const idx = goals.findIndex((g) => g.id === id);
-    const targetIdx = idx + direction;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= goals.length) return;
+  const handleReorderGoal = (fromIndex, toIndex) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= goals.length ||
+      toIndex >= goals.length
+    ) {
+      return;
+    }
     const updated = [...goals];
-    const [item] = updated.splice(idx, 1);
-    updated.splice(targetIdx, 0, item);
+    const [item] = updated.splice(fromIndex, 1);
+    updated.splice(toIndex, 0, item);
     setGoals(updated);
     if (user) syncUserPreferences(user, { goals: updated, settings });
   };
@@ -1020,7 +1026,7 @@ export default function App() {
           onDeleteLoggedCall={handleDeleteLoggedCall}
           onAddGoal={handleAddGoal}
           onEditGoal={handleEditGoal}
-          onMoveGoal={handleMoveGoal}
+          onReorderGoal={handleReorderGoal}
           onDeleteGoal={handleDeleteGoal}
           simHoursPerDay={simHoursPerDay}
           isAutoFitGoal={isAutoFitGoal}

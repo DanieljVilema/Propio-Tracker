@@ -5,8 +5,7 @@ import {
   Plus,
   Pencil,
   X,
-  ArrowUp,
-  ArrowDown,
+  GripVertical,
   Receipt,
   PiggyBank,
   ShoppingBag,
@@ -28,12 +27,17 @@ function getCategoryMeta(catId) {
 function GoalItemRow({
   goal,
   index,
-  totalGoals,
+  canDrag,
+  isDragging,
+  isDragOver,
   isActiveGoal,
   isCallActive,
   onEditGoal,
-  onMoveGoal,
   onDeleteGoal,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
 }) {
   const barTrackRef = useRef(null);
   const prevAmountRef = useRef(goal.earnedAmount);
@@ -149,9 +153,37 @@ function GoalItemRow({
   }
 
   return (
-    <div className="goal-row">
+    <div
+      className="goal-row"
+      draggable={canDrag && !editing}
+      onDragStart={(e) => canDrag && onDragStart?.(index, e)}
+      onDragOver={(e) => canDrag && onDragOver?.(index, e)}
+      onDrop={(e) => canDrag && onDrop?.(index, e)}
+      onDragEnd={onDragEnd}
+      style={{
+        opacity: isDragging ? 0.45 : 1,
+        borderTop: isDragOver ? '2px solid #38bdf8' : '2px solid transparent',
+        paddingTop: isDragOver ? '0.35rem' : undefined,
+        transition: 'opacity 0.15s ease, border-color 0.12s ease',
+      }}
+    >
       <div className="flex-between" style={{ marginBottom: '0.45rem', gap: '0.65rem', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.48rem', minWidth: 0, flexWrap: 'wrap' }}>
+          {canDrag && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                color: 'var(--text-muted)',
+                cursor: 'grab',
+                marginRight: '-0.1rem',
+              }}
+              title="Drag to reorder funding priority"
+              aria-hidden="true"
+            >
+              <GripVertical size={14} />
+            </span>
+          )}
           <span
             className="category-badge"
             style={{ background: cat.bg, color: cat.color }}
@@ -201,40 +233,13 @@ function GoalItemRow({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
-          <span className="font-mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginRight: '0.15rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
+          <span className="font-mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginRight: '0.1rem' }}>
             <strong style={{ color: goal.isFunded ? '#4ade80' : '#f8fafc' }}>
               {earnedDisplay}
             </strong>{' '}
             / ${goal.cost.toFixed(0)}
           </span>
-
-          {onMoveGoal && totalGoals > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() => onMoveGoal(goal.id, -1)}
-                disabled={index === 0}
-                className="goal-delete-btn"
-                style={{ opacity: index === 0 ? 0.25 : 0.75 }}
-                aria-label={`Move ${goal.name} up in priority`}
-                title="Move up (fund sooner)"
-              >
-                <ArrowUp size={12} />
-              </button>
-              <button
-                type="button"
-                onClick={() => onMoveGoal(goal.id, 1)}
-                disabled={index === totalGoals - 1}
-                className="goal-delete-btn"
-                style={{ opacity: index === totalGoals - 1 ? 0.25 : 0.75 }}
-                aria-label={`Move ${goal.name} down in priority`}
-                title="Move down (fund later)"
-              >
-                <ArrowDown size={12} />
-              </button>
-            </>
-          )}
 
           {onEditGoal && (
             <button
@@ -320,7 +325,7 @@ export function GoalList({
   isCallActive = false,
   onAddGoal,
   onEditGoal,
-  onMoveGoal,
+  onReorderGoal,
   onDeleteGoal,
   onSyncMainGoal,
 }) {
@@ -328,6 +333,36 @@ export function GoalList({
   const [cost, setCost] = useState('');
   const [category, setCategory] = useState('bills');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [dragIdx, setDragIdx] = useState(null);
+  const [overIdx, setOverIdx] = useState(null);
+
+  const handleDragStart = (idx, e) => {
+    setDragIdx(idx);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(idx));
+    }
+  };
+
+  const handleDragOver = (idx, e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (overIdx !== idx) setOverIdx(idx);
+  };
+
+  const handleDrop = (idx, e) => {
+    e.preventDefault();
+    if (dragIdx !== null && dragIdx !== idx) {
+      onReorderGoal?.(dragIdx, idx);
+    }
+    setDragIdx(null);
+    setOverIdx(null);
+  };
+
+  const handleDragEnd = () => {
+    setDragIdx(null);
+    setOverIdx(null);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -394,7 +429,8 @@ export function GoalList({
 
       {goalMilestones.length > 0 && (
         <p style={{ margin: '-0.55rem 0 0.95rem', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-          Goals fill automatically in order from top to bottom as your cycle earnings grow.
+          Goals fill automatically from top to bottom
+          {goalMilestones.length > 1 && onReorderGoal ? ' — drag rows to reprioritize.' : '.'}
         </p>
       )}
 
@@ -406,12 +442,17 @@ export function GoalList({
                 key={goal.id}
                 goal={goal}
                 index={idx}
-                totalGoals={goalMilestones.length}
+                canDrag={Boolean(onReorderGoal && goalMilestones.length > 1)}
+                isDragging={dragIdx === idx}
+                isDragOver={overIdx === idx && dragIdx !== null && dragIdx !== idx}
                 isActiveGoal={goal.id === activeGoalId}
                 isCallActive={isCallActive}
                 onEditGoal={onEditGoal}
-                onMoveGoal={onMoveGoal}
                 onDeleteGoal={onDeleteGoal}
+                onDragStart={handleDragStart}
+                onDragOver={handleDragOver}
+                onDrop={handleDrop}
+                onDragEnd={handleDragEnd}
               />
             ))}
           </div>

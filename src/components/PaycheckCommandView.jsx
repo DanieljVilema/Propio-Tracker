@@ -152,7 +152,7 @@ export function PaycheckCommandView({
   onDeleteLoggedCall,
   onAddGoal,
   onEditGoal,
-  onMoveGoal,
+  onReorderGoal,
   onDeleteGoal,
   simHoursPerDay,
   isAutoFitGoal = false,
@@ -1672,7 +1672,7 @@ export function PaycheckCommandView({
           isCallActive={isCallActive}
           onAddGoal={onAddGoal}
           onEditGoal={onEditGoal}
-          onMoveGoal={onMoveGoal}
+          onReorderGoal={onReorderGoal}
           onDeleteGoal={onDeleteGoal}
           onSyncMainGoal={onSetCycleGoal}
         />
