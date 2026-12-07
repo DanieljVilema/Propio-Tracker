@@ -7,6 +7,9 @@ import {
   CloudCheck,
   LayoutDashboard,
   Trophy,
+  RefreshCw,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import {
   signInWithGoogle,
@@ -217,6 +220,7 @@ export default function App() {
     () => localStorage.getItem('propio_win_bridge_v2') === 'true'
   );
   const [showBridgeModal, setShowBridgeModal] = useState(false);
+  const [showPortalRefreshPrompt, setShowPortalRefreshPrompt] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
   // --- Google Auth & Cloud Sync ---
@@ -527,6 +531,44 @@ export default function App() {
       }
     },
   });
+
+  const watchedPortalTabsCount = Number(bridgeInfo?.watchedTabsCount || 0);
+  const isExtBridgeConnected = bridgeConnected && bridgeInfo?.source === 'extension';
+
+  // If the user just clicked "Refresh & Connect Now" after installing the extension,
+  // automatically prompt them to refresh their portal tab if 0 portal tabs are connected yet.
+  useEffect(() => {
+    if (!isExtBridgeConnected) return;
+    let pending = false;
+    try {
+      pending = sessionStorage.getItem('propio_post_install_check') === '1';
+    } catch {
+      pending = false;
+    }
+    if (!pending) return;
+    try {
+      sessionStorage.removeItem('propio_post_install_check');
+    } catch {
+      // Ignore storage errors
+    }
+    if (watchedPortalTabsCount === 0) {
+      setShowPortalRefreshPrompt(true);
+    }
+  }, [isExtBridgeConnected, watchedPortalTabsCount]);
+
+  const handleCloseBridgeModal = () => {
+    setShowBridgeModal(false);
+    if (isExtBridgeConnected && watchedPortalTabsCount === 0) {
+      try {
+        if (sessionStorage.getItem('propio_portal_refresh_prompted') !== '1') {
+          sessionStorage.setItem('propio_portal_refresh_prompted', '1');
+          setShowPortalRefreshPrompt(true);
+        }
+      } catch {
+        setShowPortalRefreshPrompt(true);
+      }
+    }
+  };
 
   const handleStartManualCall = (type = 'OPI') => {
     if (isCallActive) return;
@@ -1070,8 +1112,80 @@ export default function App() {
           localWinBridgeEnabled={localWinBridgeEnabled}
           onToggleLocalWinBridge={(val) => setLocalWinBridgeEnabled(val)}
           onToggleAutoArmed={() => setIsAutoArmed((a) => !a)}
-          onClose={() => setShowBridgeModal(false)}
+          onClose={handleCloseBridgeModal}
         />
+      )}
+
+      {showPortalRefreshPrompt && (
+        <div className="modal-overlay" onClick={() => setShowPortalRefreshPrompt(false)}>
+          <div
+            className="modal-content card"
+            style={{ maxWidth: '420px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                {watchedPortalTabsCount > 0 ? (
+                  <CheckCircle2 size={20} color="#4ade80" />
+                ) : (
+                  <RefreshCw size={18} color="#38bdf8" />
+                )}
+                <h3 style={{ margin: 0, fontSize: '1.02rem' }}>
+                  {watchedPortalTabsCount > 0
+                    ? 'Portal Tab Connected!'
+                    : 'Did you refresh your portal tab?'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPortalRefreshPrompt(false)}
+                className="btn-ghost"
+                style={{ border: 'none', borderRadius: '8px', padding: '0.3rem' }}
+                aria-label="Close portal refresh prompt"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {watchedPortalTabsCount > 0 ? (
+              <p style={{ margin: '0 0 1rem', fontSize: '0.84rem', color: '#86efac', lineHeight: 1.5 }}>
+                Your Auto-Sensor is now watching your interpreter portal tab and will automatically start &amp; stop your next OPI or VRI call.
+              </p>
+            ) : (
+              <>
+                <p style={{ margin: '0 0 0.85rem', fontSize: '0.83rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  Your extension is installed, but it needs your interpreter portal tab to be reloaded once before it can detect calls.
+                </p>
+                <div
+                  style={{
+                    padding: '0.65rem 0.8rem',
+                    borderRadius: '9px',
+                    background: 'rgba(56, 189, 248, 0.08)',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    fontSize: '0.78rem',
+                    color: '#e2e8f0',
+                    marginBottom: '0.95rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <span className="status-dot amber" />
+                  <span>Switch to your portal tab and press <strong>F5</strong> — this window updates automatically!</span>
+                </div>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowPortalRefreshPrompt(false)}
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+            >
+              {watchedPortalTabsCount > 0 ? 'Awesome, Start Tracking' : 'Got it, I refreshed it'}
+            </button>
+          </div>
+        </div>
       )}
 
       {showSettingsModal && (
