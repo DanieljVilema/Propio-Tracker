@@ -164,7 +164,18 @@ export function useAutoCallBridge({
 
       const isMicOn = activeMic.length > 0;
       const isCamOn = activeCam.length > 0;
-      const isHardwareOn = isMicOn || isCamOn;
+      const confirmedWebRTC = Boolean(data?.confirmedWebRTC);
+      const portalTimerMs = Number(data?.portalTimerStartMs || 0);
+      const hasWebRTCCapability = isExtSource && 'confirmedWebRTC' in (data || {});
+
+      // Ignore local camera/mic self-check previews in v1.0.2+ extension snapshots
+      // (no connected WebRTC call and no ticking portal call timer, or camera-only preview).
+      const isLocalHardwarePreview =
+        hasWebRTCCapability &&
+        ((!confirmedWebRTC && portalTimerMs <= 0) ||
+          (isCamOn && !isMicOn && portalTimerMs <= 0));
+
+      const isHardwareOn = !isLocalHardwarePreview && (isMicOn || isCamOn);
       const detectedBrowsers = [
         ...new Set([...activeMic, ...activeCam].map((i) => i.browser)),
       ];
@@ -183,7 +194,6 @@ export function useAutoCallBridge({
       const latestStopMs =
         kernelStops.length > 0 ? Math.max(...kernelStops) : now;
 
-      const confirmedWebRTC = Boolean(data?.confirmedWebRTC);
       const incomingSessionKey =
         typeof data?.sessionKey === 'string' ? data.sessionKey : '';
       const effectiveMinSec = confirmedWebRTC ? 0.35 : minCallSeconds;
