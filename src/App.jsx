@@ -135,6 +135,7 @@ export default function App() {
       biweeklyGoal: saved?.biweeklyGoal ?? saved?.paycheckGoal ?? 600,
       monthlyGoal: saved?.monthlyGoal ?? 1200,
       shiftTargetHours: saved?.shiftTargetHours ?? 8, // customizable daily hour goal (default 8h/day)
+      roundUpMinutes: saved?.roundUpMinutes ?? true, // round up finished calls to whole minute (matches portal billing)
       minCallSeconds: saved?.minCallSeconds ?? 10,
       browserFilter: saved?.browserFilter ?? 'any',
     };
@@ -186,6 +187,15 @@ export default function App() {
   const [activeCallSource, setActiveCallSource] = useState('MANUAL');
   const [durationSeconds, setDurationSeconds] = useState(0);
   const [currentSessionEarnings, setCurrentSessionEarnings] = useState(0);
+
+  // Crash-safe recovered call checkpoint (if browser crashed / GPU froze / reloaded mid-call)
+  const [recoveredCall, setRecoveredCall] = useState(() => {
+    const saved = loadJson('propio_active_call_checkpoint_v2', null);
+    if (!saved || saved.dateISO !== getTodayISO()) return null;
+    const elapsedSec = Math.max(0, ((saved.lastSeenMs || Date.now()) - (saved.startTimeMs || 0)) / 1000);
+    if (!saved.startTimeMs || elapsedSec < 15) return null;
+    return saved;
+  });
 
   // --- Auto-Bridge Armed State & Modals ---
   const [isAutoArmed, setIsAutoArmed] = useState(() => {
@@ -682,16 +692,45 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isCallActive, activeCallStartMs, activeCallType, getBaseRate, rateWindow, todayISO]);
 
+  // Save a disk checkpoint every 2s during a live call so GPU crashes / F5 reloads never lose it
+  useEffect(() => {
+    if (!isCallActive || !activeCallStartMs) return undefined;
+    const writeCheckpoint = () => {
+      try {
+        localStorage.setItem(
+          'propio_active_call_checkpoint_v2',
+          JSON.stringify({
+            startTimeMs: activeCallStartMs,
+            lastSeenMs: Date.now(),
+            callType: activeCallType,
+            source: activeCallSource,
+            dateISO: todayISO,
+          })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    };
+    writeCheckpoint();
+    const id = setInterval(writeCheckpoint, 2000);
+    return () => clearInterval(id);
+  }, [isCallActive, activeCallStartMs, activeCallType, activeCallSource, todayISO]);
+
   // Finalize & record a call
   const finalizeCall = useCallback(
     (endTimeMs = Date.now()) => {
       if (!isCallActive || !activeCallStartMs) return;
       const safeEnd = Math.max(activeCallStartMs + 500, endTimeMs);
-      const diffSeconds = (safeEnd - activeCallStartMs) / 1000;
+      const rawSeconds = (safeEnd - activeCallStartMs) / 1000;
+      const shouldRoundUp = settings.roundUpMinutes !== false;
+      const billedSeconds = shouldRoundUp
+        ? Math.max(1, Math.ceil(rawSeconds / 60)) * 60
+        : rawSeconds;
+      const billedEndMs = activeCallStartMs + billedSeconds * 1000;
       const baseRate = getBaseRate(activeCallType);
       const { earnings, boostedSec, effectiveRate } = computeSplitCallEarnings(
         activeCallStartMs,
-        safeEnd,
+        billedEndMs,
         baseRate,
         rateWindow,
         todayISO
@@ -701,7 +740,9 @@ export default function App() {
         id: crypto.randomUUID(),
         startTimeMs: activeCallStartMs,
         endTimeMs: safeEnd,
-        durationSec: diffSeconds,
+        durationSec: billedSeconds,
+        rawDurationSec: Math.round(rawSeconds),
+        roundedUp: shouldRoundUp,
         type: activeCallType,
         surge: boostedSec > 0,
         source: activeCallSource,
@@ -714,12 +755,15 @@ export default function App() {
       setActiveCallStartMs(null);
       setDurationSeconds(0);
       setCurrentSessionEarnings(0);
+      setRecoveredCall(null);
+      localStorage.removeItem('propio_active_call_checkpoint_v2');
     },
     [
       isCallActive,
       activeCallStartMs,
       activeCallType,
       activeCallSource,
+      settings.roundUpMinutes,
       getBaseRate,
       rateWindow,
       todayISO,
@@ -738,10 +782,24 @@ export default function App() {
     minCallSeconds: settings.minCallSeconds,
     onAutoStart: ({ startTimeMs, callType }) => {
       if (!isCallActive) {
-        setActiveCallStartMs(startTimeMs);
+        // If we had a recent crash checkpoint for the same live call, inherit its earlier start time seamlessly
+        let effectiveStartMs = startTimeMs;
+        if (
+          recoveredCall &&
+          recoveredCall.dateISO === todayISO &&
+          Date.now() - (recoveredCall.lastSeenMs || 0) < 90000 &&
+          recoveredCall.startTimeMs < startTimeMs
+        ) {
+          effectiveStartMs = recoveredCall.startTimeMs;
+        }
+        setRecoveredCall(null);
+        setActiveCallStartMs(effectiveStartMs);
         setActiveCallType(callType || 'OPI');
         setActiveCallSource('AUTO');
         setIsCallActive(true);
+      } else if (activeCallSource === 'MANUAL') {
+        // User started manually after a glitch -> bind to live sensor so it auto-stops when portal hangs up
+        setActiveCallSource('AUTO');
       }
     },
     onAutoUpgradeType: (newType) => {
@@ -819,6 +877,78 @@ export default function App() {
     setActiveCallStartMs(null);
     setDurationSeconds(0);
     setCurrentSessionEarnings(0);
+    setRecoveredCall(null);
+    localStorage.removeItem('propio_active_call_checkpoint_v2');
+  };
+
+  const handleSaveRecoveredCall = () => {
+    if (!recoveredCall) return;
+    const rawSeconds = Math.max(
+      1,
+      ((recoveredCall.lastSeenMs || Date.now()) - recoveredCall.startTimeMs) / 1000
+    );
+    const shouldRoundUp = settings.roundUpMinutes !== false;
+    const billedSeconds = shouldRoundUp
+      ? Math.max(1, Math.ceil(rawSeconds / 60)) * 60
+      : rawSeconds;
+    const callType = recoveredCall.callType || 'OPI';
+    const baseRate = getBaseRate(callType);
+    const { earnings, boostedSec, effectiveRate } = computeSplitCallEarnings(
+      recoveredCall.startTimeMs,
+      recoveredCall.startTimeMs + billedSeconds * 1000,
+      baseRate,
+      rateWindow,
+      todayISO
+    );
+    const newCall = {
+      id: crypto.randomUUID(),
+      startTimeMs: recoveredCall.startTimeMs,
+      endTimeMs: recoveredCall.lastSeenMs || Date.now(),
+      durationSec: billedSeconds,
+      rawDurationSec: Math.round(rawSeconds),
+      roundedUp: shouldRoundUp,
+      type: callType,
+      surge: boostedSec > 0,
+      source: 'RECOVERED',
+      rate: Number(effectiveRate.toFixed(4)),
+      earnings,
+    };
+    setCallsToday((prev) => [...prev, newCall].sort((a, b) => a.startTimeMs - b.startTimeMs));
+    setRecoveredCall(null);
+    localStorage.removeItem('propio_active_call_checkpoint_v2');
+  };
+
+  const handleDiscardRecoveredCall = () => {
+    setRecoveredCall(null);
+    localStorage.removeItem('propio_active_call_checkpoint_v2');
+  };
+
+  const handleAddMissedCall = ({ minutes, type = 'OPI', surge = false, startTimeHHMM = '' }) => {
+    const mins = Math.max(1, Math.min(600, Math.round(Number(minutes) || 0)));
+    const durationSec = mins * 60;
+    const nowMs = Date.now();
+    let startMs = nowMs - durationSec * 1000;
+    if (startTimeHHMM && startTimeHHMM.includes(':')) {
+      const parsed = hhmmToTodayMs(startTimeHHMM, todayISO);
+      if (parsed) startMs = parsed;
+    }
+    const baseRate = getBaseRate(type);
+    const appliedRate = surge ? Number(rateWindow?.rate || settings.surgeRate || baseRate) : baseRate;
+    const earnings = mins * appliedRate;
+    const newCall = {
+      id: crypto.randomUUID(),
+      startTimeMs: startMs,
+      endTimeMs: startMs + durationSec * 1000,
+      durationSec,
+      rawDurationSec: durationSec,
+      roundedUp: false,
+      type,
+      surge: Boolean(surge),
+      source: 'MANUAL',
+      rate: Number(appliedRate.toFixed(4)),
+      earnings,
+    };
+    setCallsToday((prev) => [...prev, newCall].sort((a, b) => a.startTimeMs - b.startTimeMs));
   };
 
   const handleDeleteLoggedCall = (id) => {
@@ -1002,6 +1132,8 @@ export default function App() {
     setCallsToday([]);
     setManualAdjustment(0);
     setManualSecondsAdj(0);
+    setRecoveredCall(null);
+    localStorage.removeItem('propio_active_call_checkpoint_v2');
   };
 
   const handleResetProjection = useCallback(() => {
@@ -1409,6 +1541,56 @@ export default function App() {
         </div>
       )}
 
+      {recoveredCall && !isCallActive && (
+        <div
+          style={{
+            padding: '0.72rem 0.95rem',
+            borderRadius: '10px',
+            background: 'rgba(56, 189, 248, 0.12)',
+            border: '1px solid rgba(56, 189, 248, 0.38)',
+            color: '#e0f2fe',
+            fontSize: '0.82rem',
+            marginBottom: '1rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.75rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            <strong>Recovered interrupted call:</strong>{' '}
+            {Math.max(
+              1,
+              Math.round(((recoveredCall.lastSeenMs || Date.now()) - recoveredCall.startTimeMs) / 60000)
+            )}
+            m ({recoveredCall.callType || 'OPI'}) started at{' '}
+            {new Date(recoveredCall.startTimeMs).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </span>
+          <div style={{ display: 'flex', gap: '0.45rem' }}>
+            <button
+              type="button"
+              onClick={handleSaveRecoveredCall}
+              className="btn btn-primary"
+              style={{ padding: '0.32rem 0.72rem', fontSize: '0.76rem' }}
+            >
+              Save Call
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardRecoveredCall}
+              className="ghost-action"
+              style={{ padding: '0.3rem 0.65rem', fontSize: '0.76rem' }}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
       {restoreBanner && (
         <div
           style={{
@@ -1499,6 +1681,7 @@ export default function App() {
           onSwitchActiveCallType={setActiveCallType}
           onStopCall={handleStopCall}
           onDiscardActiveCall={handleDiscardActiveCall}
+          onAddMissedCall={handleAddMissedCall}
           onDeleteLoggedCall={handleDeleteLoggedCall}
           onAddGoal={handleAddGoal}
           onEditGoal={handleEditGoal}

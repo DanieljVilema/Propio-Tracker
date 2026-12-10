@@ -119,7 +119,7 @@ function BuddyCardContent({
         fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
         color: '#f8fafc',
         background: '#0e121a',
-        padding: '10px 12px 9px',
+        padding: '9px 11px 8px',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -156,93 +156,160 @@ function BuddyCardContent({
             verifyingCall={verifyingCall}
           />
 
-          <div style={{ minWidth: 0, flex: 1 }}>
+          <div
+            style={{
+              minWidth: 0,
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
             {isCallActive ? (
               <>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    gap: '6px',
-                    lineHeight: 1.08,
-                  }}
-                >
-                  <span
+                <div style={{ minWidth: 0 }}>
+                  <div
                     style={{
                       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                      fontSize: '1.24rem',
+                      fontSize: '1.44rem',
                       fontWeight: 800,
                       color: accentColor,
+                      lineHeight: 1.04,
                       letterSpacing: '-0.03em',
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
                     {formatDurationHMS(durationSeconds)}
-                  </span>
-                  <span
+                  </div>
+                  <div
                     style={{
-                      fontSize: '0.66rem',
+                      fontSize: '0.78rem',
                       fontWeight: 700,
-                      color: isSurgeActive ? '#fbbf24' : '#cbd5e1',
-                      letterSpacing: '0.02em',
+                      color: '#f1f5f9',
+                      fontVariantNumeric: 'tabular-nums',
+                      whiteSpace: 'nowrap',
+                      marginTop: '3px',
+                      fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                      display: 'flex',
+                      alignItems: 'baseline',
+                      gap: '5px',
                     }}
                   >
-                    {activeCallType}
-                    {isSurgeActive ? '⚡' : ''}
-                  </span>
+                    <span>
+                      +${callWholeCents}
+                      <span style={{ opacity: 0.62 }}>{callThirdDigit}</span>
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.68rem',
+                        color: isSurgeActive ? '#fbbf24' : '#94a3b8',
+                        fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+                      }}
+                    >
+                      {activeCallType}
+                      {isSurgeActive ? '⚡' : ''}
+                    </span>
+                  </div>
                 </div>
 
                 <div
                   style={{
-                    fontSize: '0.7rem',
-                    color: '#e2e8f0',
-                    fontVariantNumeric: 'tabular-nums',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    marginTop: '2px',
-                    fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                    textAlign: 'right',
+                    flexShrink: 0,
+                    paddingLeft: '6px',
+                    borderLeft: '1px solid rgba(148, 163, 184, 0.14)',
                   }}
                 >
-                  +${callWholeCents}
-                  <span style={{ opacity: 0.6 }}>{callThirdDigit}</span>
-                  <span style={{ color: '#94a3b8' }}>
-                    {isDailyGoalHit ? ' · Shift hit' : ` · ${compactRemainingLabel} left`}
-                  </span>
+                  <div
+                    style={{
+                      fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                      fontSize: '0.98rem',
+                      fontWeight: 800,
+                      color: '#4ade80',
+                      lineHeight: 1.08,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    ${todayWholeCents}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      color: isDailyGoalHit ? '#4ade80' : '#38bdf8',
+                      marginTop: '3px',
+                      whiteSpace: 'nowrap',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {isDailyGoalHit ? 'Shift hit ✓' : `${compactRemainingLabel} left`}
+                  </div>
                 </div>
               </>
             ) : (
               <>
-                <div
-                  style={{
-                    fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                    fontSize: '1.24rem',
-                    fontWeight: 800,
-                    color: accentColor,
-                    lineHeight: 1.08,
-                    letterSpacing: '-0.03em',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  ${todayWholeCents}
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                      fontSize: '1.52rem',
+                      fontWeight: 800,
+                      color: accentColor,
+                      lineHeight: 1.04,
+                      letterSpacing: '-0.03em',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    ${todayWholeCents}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '0.76rem',
+                      fontWeight: 600,
+                      color: verifyingCall ? '#fbbf24' : '#cbd5e1',
+                      fontVariantNumeric: 'tabular-nums',
+                      whiteSpace: 'nowrap',
+                      marginTop: '3px',
+                    }}
+                  >
+                    {verifyingCall
+                      ? `Verifying (${Math.floor(verifyingCall.elapsedSec)}s)...`
+                      : `${formatDurationCompact(totalSecondsToday)} worked`}
+                  </div>
                 </div>
 
                 <div
                   style={{
-                    fontSize: '0.7rem',
-                    color: verifyingCall ? '#fbbf24' : '#94a3b8',
-                    fontVariantNumeric: 'tabular-nums',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    marginTop: '2px',
+                    textAlign: 'right',
+                    flexShrink: 0,
+                    paddingLeft: '8px',
+                    borderLeft: '1px solid rgba(148, 163, 184, 0.14)',
                   }}
                 >
-                  {verifyingCall
-                    ? `Verifying (${Math.floor(verifyingCall.elapsedSec)}s)...`
-                    : isDailyGoalHit
-                      ? `${formatDurationCompact(totalSecondsToday)} · Shift goal hit`
-                      : `${formatDurationCompact(totalSecondsToday)} · ${compactRemainingLabel} left`}
+                  <div
+                    style={{
+                      fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                      fontSize: '1.02rem',
+                      fontWeight: 800,
+                      color: isDailyGoalHit ? '#4ade80' : '#f8fafc',
+                      lineHeight: 1.08,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {isDailyGoalHit ? 'Done ✓' : compactRemainingLabel}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      color: isDailyGoalHit ? '#4ade80' : '#94a3b8',
+                      marginTop: '3px',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {isDailyGoalHit ? 'Shift goal hit' : 'left today'}
+                  </div>
                 </div>
               </>
             )}
@@ -276,8 +343,8 @@ function BuddyCardContent({
       {!expanded && (
         <div
           style={{
-            marginTop: '8px',
-            height: 4,
+            marginTop: '7px',
+            height: 5,
             width: '100%',
             background: 'rgba(255, 255, 255, 0.09)',
             borderRadius: 999,
@@ -329,13 +396,13 @@ function BuddyCardContent({
                 gap: '6px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px' }}>
-                <span style={{ fontSize: '0.62rem', color: '#94a3b8', letterSpacing: '0.05em', fontWeight: 700 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                <span style={{ fontSize: '0.7rem', color: '#94a3b8', letterSpacing: '0.05em', fontWeight: 700 }}>
                   TODAY
                 </span>
                 <span
                   className="font-mono"
-                  style={{ fontSize: '0.95rem', fontWeight: 800, color: '#4ade80', fontVariantNumeric: 'tabular-nums' }}
+                  style={{ fontSize: '1.12rem', fontWeight: 800, color: '#4ade80', fontVariantNumeric: 'tabular-nums' }}
                 >
                   ${todayWholeCents}
                   {isCallActive && (
@@ -343,7 +410,7 @@ function BuddyCardContent({
                   )}
                 </span>
                 {isSurgeActive && (
-                  <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#fbbf24' }}>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#fbbf24' }}>
                     ⚡ Surge
                   </span>
                 )}
@@ -352,7 +419,7 @@ function BuddyCardContent({
               <span
                 className="font-mono"
                 style={{
-                  fontSize: '0.7rem',
+                  fontSize: '0.78rem',
                   color: isDailyGoalHit ? '#4ade80' : '#38bdf8',
                   fontWeight: 700,
                   flexShrink: 0,
@@ -388,9 +455,9 @@ function BuddyCardContent({
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
-                fontSize: '0.64rem',
-                color: '#94a3b8',
-                marginTop: '5px',
+                fontSize: '0.72rem',
+                color: '#cbd5e1',
+                marginTop: '6px',
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
@@ -398,7 +465,7 @@ function BuddyCardContent({
                 {formatDurationCompact(totalSecondsToday)} / {dailyTargetLabel || `${dailyTargetHours}h`} ({todayPct.toFixed(0)}%)
               </span>
               {!isDailyGoalHit && isCallActive && (
-                <span className="font-mono" style={{ color: '#cbd5e1' }}>
+                <span className="font-mono" style={{ color: '#f8fafc', fontWeight: 600 }}>
                   {formatDurationHMS(safeRemainingSec)} left
                 </span>
               )}
@@ -407,7 +474,7 @@ function BuddyCardContent({
             {activeGoalLabel && (
               <div
                 style={{
-                  fontSize: '0.65rem',
+                  fontSize: '0.72rem',
                   color: '#cbd5e1',
                   marginTop: '6px',
                   paddingTop: '6px',

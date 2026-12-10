@@ -119,9 +119,12 @@ export function computePayPeriodSnapshot({
 
   const todayEntry = rawDayBars[todayIdx] || { earnings: 0, seconds: 0, callsCount: 0 };
 
-  // Separate prior cycle balance from today's shift
+  // Separate prior cycle balance from today's shift.
+  // Keep unrounded total internally so Auto-Fit shift countdown ticks smoothly
+  // every second without stuttering/jumping whenever a penny rolls over.
   const priorCycleEarned = Math.max(0, earnedBeforeToday + Number(priorCycleAdj || 0));
-  const periodEarnedSoFar = Number((priorCycleEarned + todayEntry.earnings).toFixed(2));
+  const unroundedPeriodEarnedSoFar = priorCycleEarned + todayEntry.earnings;
+  const periodEarnedSoFar = Number(unroundedPeriodEarnedSoFar.toFixed(2));
 
   // Today's hours worked: use tracked/synced seconds only (never invent hours from a cycle dump)
   const todayHoursWorked = todayEntry.seconds > 0 ? todayEntry.seconds / 3600 : 0;
@@ -146,7 +149,7 @@ export function computePayPeriodSnapshot({
   const canReachGoalCapacity = includeRestOfToday || activePlannedDays > 0;
 
   // Exact unrounded hours/day needed across remaining capacity to hit safeGoal cleanly
-  const remainingNeeded = Math.max(0, safeGoal - periodEarnedSoFar);
+  const remainingNeeded = Math.max(0, safeGoal - unroundedPeriodEarnedSoFar);
   const neededTotalHours = baseRate > 0 ? remainingNeeded / (60 * baseRate) : 0;
 
   let exactHours = 0;

@@ -251,9 +251,13 @@ export function useAutoCallBridge({
 
       if (m.phase === 'idle') {
         if (isHardwareOn) {
-          // If hardware was already running before arming, start from earliestStartMs if very recent (< 30s), else now
+          // Trust the extension's real start time up to 4 hours so reloading mid-call
+          // or recovering after a GPU glitch resumes at the exact elapsed second.
+          const maxTrustWindowMs = isExtSource
+            ? 4 * 3600 * 1000
+            : Math.max(effectiveMinSec * 1000 + 5000, 30000);
           const startAnchor =
-            now - earliestStartMs <= Math.max(effectiveMinSec * 1000 + 5000, 30000)
+            earliestStartMs > 0 && now - earliestStartMs <= maxTrustWindowMs
               ? earliestStartMs
               : now;
           startVerificationOrPromote(startAnchor);

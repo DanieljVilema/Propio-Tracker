@@ -149,6 +149,7 @@ export function PaycheckCommandView({
   onSwitchActiveCallType,
   onStopCall,
   onDiscardActiveCall,
+  onAddMissedCall,
   onDeleteLoggedCall,
   onAddGoal,
   onEditGoal,
@@ -182,6 +183,11 @@ export function PaycheckCommandView({
 
   const [showCallsDrawer, setShowCallsDrawer] = useState(false);
   const [selectedLogDateISO, setSelectedLogDateISO] = useState(todayISO);
+  const [showAddCallForm, setShowAddCallForm] = useState(false);
+  const [missedMinsDraft, setMissedMinsDraft] = useState('');
+  const [missedTypeDraft, setMissedTypeDraft] = useState('OPI');
+  const [missedSurgeDraft, setMissedSurgeDraft] = useState(false);
+  const [missedTimeDraft, setMissedTimeDraft] = useState('');
   const [showScheduleEditor, setShowScheduleEditor] = useState(false);
   const [showPacePlanner, setShowPacePlanner] = useState(false);
   const [cycleStartDraft, setCycleStartDraft] = useState('');
@@ -1708,20 +1714,128 @@ export function PaycheckCommandView({
               )}
             </button>
 
-            {displayedCalls.length > 0 && (
-              <button
-                type="button"
-                onClick={exportCsv}
-                className="ghost-action"
-                style={{ padding: '0.32rem 0.68rem', fontSize: '0.76rem' }}
-              >
-                <Download size={13} /> Export CSV
-              </button>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              {onAddMissedCall && activeLogDateISO === todayISO && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCallsDrawer(true);
+                    setShowAddCallForm((v) => !v);
+                  }}
+                  className="ghost-action"
+                  style={{ padding: '0.32rem 0.68rem', fontSize: '0.76rem', color: '#4ade80', borderColor: 'rgba(74, 222, 128, 0.35)' }}
+                >
+                  <Plus size={13} /> {showAddCallForm ? 'Cancel' : 'Add Missed Call'}
+                </button>
+              )}
+
+              {displayedCalls.length > 0 && (
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  className="ghost-action"
+                  style={{ padding: '0.32rem 0.68rem', fontSize: '0.76rem' }}
+                >
+                  <Download size={13} /> Export CSV
+                </button>
+              )}
+            </div>
           </div>
 
           {showCallsDrawer && (
             <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
+              {showAddCallForm && onAddMissedCall && activeLogDateISO === todayISO && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const mins = parseInt(missedMinsDraft, 10);
+                    if (!mins || mins < 1) return;
+                    onAddMissedCall({
+                      minutes: mins,
+                      type: missedTypeDraft,
+                      surge: missedSurgeDraft,
+                      startTimeHHMM: missedTimeDraft,
+                    });
+                    setMissedMinsDraft('');
+                    setMissedTimeDraft('');
+                    setMissedSurgeDraft(false);
+                    setShowAddCallForm(false);
+                  }}
+                  style={{
+                    padding: '0.75rem 0.85rem',
+                    borderRadius: '10px',
+                    background: 'var(--bg-well)',
+                    border: '1px solid rgba(74, 222, 128, 0.28)',
+                    marginBottom: '0.8rem',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '0.55rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Min:</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="600"
+                      required
+                      placeholder="15"
+                      value={missedMinsDraft}
+                      onChange={(e) => setMissedMinsDraft(e.target.value)}
+                      className="input font-mono"
+                      style={{ width: '68px', padding: '0.32rem 0.45rem', fontSize: '0.8rem' }}
+                      autoFocus
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Start (opt):</label>
+                    <input
+                      type="time"
+                      value={missedTimeDraft}
+                      onChange={(e) => setMissedTimeDraft(e.target.value)}
+                      className="input font-mono"
+                      style={{ width: '115px', padding: '0.3rem 0.4rem', fontSize: '0.78rem' }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.25rem' }}>
+                    {['OPI', 'VRI'].map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setMissedTypeDraft(t)}
+                        className={`preset-chip ${missedTypeDraft === t ? 'active' : ''}`}
+                        style={{ padding: '0.28rem 0.55rem', fontSize: '0.73rem' }}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setMissedSurgeDraft((s) => !s)}
+                      className={`preset-chip ${missedSurgeDraft ? 'active' : ''}`}
+                      style={{
+                        padding: '0.28rem 0.55rem',
+                        fontSize: '0.73rem',
+                        color: missedSurgeDraft ? '#fbbf24' : undefined,
+                        borderColor: missedSurgeDraft ? 'rgba(251, 191, 36, 0.5)' : undefined,
+                      }}
+                    >
+                      ⚡ Surge
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ padding: '0.36rem 0.8rem', fontSize: '0.76rem', marginLeft: 'auto' }}
+                  >
+                    Save Call
+                  </button>
+                </form>
+              )}
               {archivedDates.length > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Day:</span>
@@ -1776,6 +1890,11 @@ export function PaycheckCommandView({
                         <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
                           {formatDurationCompact(c.durationSec)}
                         </span>
+                        {c.roundedUp && c.rawDurationSec > 0 && c.rawDurationSec < c.durationSec && (
+                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                            ({formatDurationCompact(c.rawDurationSec)})
+                          </span>
+                        )}
                         <span
                           style={{
                             fontSize: '0.7rem',

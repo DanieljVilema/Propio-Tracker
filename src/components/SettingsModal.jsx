@@ -11,6 +11,7 @@ export function SettingsModal({
   const [vriRate, setVriRate] = useState(String(settings.vriRate ?? 0.11));
   const [surgeRate, setSurgeRate] = useState(String(settings.surgeRate ?? 0.14));
   const [shiftTargetHours, setShiftTargetHours] = useState(String(settings.shiftTargetHours ?? 8));
+  const [roundUpMinutes, setRoundUpMinutes] = useState(settings.roundUpMinutes !== false);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const handleSave = (e) => {
@@ -25,6 +26,7 @@ export function SettingsModal({
       vriRate: parsedVri,
       surgeRate: parsedSurge,
       shiftTargetHours: parsedShiftHrs,
+      roundUpMinutes,
     });
 
     onClose();
@@ -115,6 +117,33 @@ export function SettingsModal({
               value={shiftTargetHours}
               onChange={(e) => setShiftTargetHours(e.target.value)}
             />
+          </div>
+
+          {/* Group 3: Billing Rounding */}
+          <div style={{ paddingTop: '0.85rem', borderTop: '1px solid var(--border-subtle)' }}>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.55rem',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={roundUpMinutes}
+                onChange={(e) => setRoundUpMinutes(e.target.checked)}
+                style={{ marginTop: '0.2rem' }}
+              />
+              <div>
+                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Round up finished calls to whole minute
+                </div>
+                <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', lineHeight: 1.4, marginTop: '0.12rem' }}>
+                  Matches portal billing (e.g., 4m 18s bills as 5m). Live calls still tick per second.
+                </div>
+              </div>
+            </label>
           </div>
 
           <div className="flex-between" style={{ paddingTop: '0.45rem', borderTop: '1px solid var(--border-subtle)', gap: '0.75rem' }}>
