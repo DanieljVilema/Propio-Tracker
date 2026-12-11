@@ -39,6 +39,9 @@ export function useAutoCallBridge({
     callType: 'OPI',
     browsers: [],
     sessionKey: '',
+    lastSeenSessionKey: '',
+    dismissedSessionKey: '',
+    dismissedAtMs: 0,
     graceStartedAtMs: 0,
     exactStopMs: 0,
     verifyDropMs: 0,
@@ -196,6 +199,9 @@ export function useAutoCallBridge({
 
       const incomingSessionKey =
         typeof data?.sessionKey === 'string' ? data.sessionKey : '';
+      if (incomingSessionKey) {
+        m.lastSeenSessionKey = incomingSessionKey;
+      }
       const effectiveMinSec = confirmedWebRTC ? 0.35 : minCallSeconds;
       const effectiveGraceSec = confirmedWebRTC ? 1.0 : graceSeconds;
       const verifyDropLimitMs = confirmedWebRTC ? 300 : 1200;
@@ -250,18 +256,51 @@ export function useAutoCallBridge({
       };
 
       if (m.phase === 'idle') {
-        if (isHardwareOn) {
-          // Trust the extension's real start time up to 4 hours so reloading mid-call
-          // or recovering after a GPU glitch resumes at the exact elapsed second.
-          const maxTrustWindowMs = isExtSource
-            ? 4 * 3600 * 1000
-            : Math.max(effectiveMinSec * 1000 + 5000, 30000);
-          const startAnchor =
-            earliestStartMs > 0 && now - earliestStartMs <= maxTrustWindowMs
+        if (!isHardwareOn) {
+          // Portal finally released stuck mic/cam -> clear dismissed lock
+          if (m.dismissedSessionKey) {
+            m.dismissedSessionKey = '';
+            m.dismissedAtMs = 0;
+          }
+          return;
+        }
+
+        if (m.dismissedSessionKey) {
+          const isDifferentSession = Boolean(
+            incomingSessionKey &&
+              m.dismissedSessionKey !== '__STUCK__' &&
+              incomingSessionKey !== m.dismissedSessionKey
+          );
+          const hasFreshPortalTimer =
+            portalTimerMs > 0 && portalTimerMs >= m.dismissedAtMs - 5000;
+
+          if (!isDifferentSession && !hasFreshPortalTimer) {
+            // Same stuck mic/cam session the user manually stopped/discarded -> stay cleanly idle!
+            return;
+          }
+
+          // A real new call started (new WebRTC session or fresh portal timer) -> unlock cleanly!
+          m.dismissedSessionKey = '';
+          m.dismissedAtMs = 0;
+          const freshStartAnchor = hasFreshPortalTimer
+            ? portalTimerMs
+            : now - earliestStartMs <= 15000
               ? earliestStartMs
               : now;
-          startVerificationOrPromote(startAnchor);
+          startVerificationOrPromote(freshStartAnchor);
+          return;
         }
+
+        // Trust the extension's real start time up to 4 hours so reloading mid-call
+        // or recovering after a GPU glitch resumes at the exact elapsed second.
+        const maxTrustWindowMs = isExtSource
+          ? 4 * 3600 * 1000
+          : Math.max(effectiveMinSec * 1000 + 5000, 30000);
+        const startAnchor =
+          earliestStartMs > 0 && now - earliestStartMs <= maxTrustWindowMs
+            ? earliestStartMs
+            : now;
+        startVerificationOrPromote(startAnchor);
         return;
       }
 
@@ -278,8 +317,8 @@ export function useAutoCallBridge({
             m.verifyDropMs > 0 ||
             Boolean(
               incomingSessionKey &&
-                m.sessionKey &&
-                incomingSessionKey !== m.sessionKey
+              m.sessionKey &&
+              incomingSessionKey !== m.sessionKey
             ) ||
             (earliestStartMs > m.candidateStartMs + 250 &&
               now - earliestStartMs < 15000);
@@ -446,8 +485,12 @@ export function useAutoCallBridge({
   }, [isArmed, enableLocalPolling, browserFilter, minCallSeconds, graceSeconds]);
 
   const forceResetBridgeCall = () => {
+    const stuckKey =
+      machineRef.current.sessionKey || machineRef.current.lastSeenSessionKey || '__STUCK__';
     machineRef.current.phase = 'idle';
     machineRef.current.sessionKey = '';
+    machineRef.current.dismissedSessionKey = stuckKey;
+    machineRef.current.dismissedAtMs = Date.now();
     machineRef.current.graceStartedAtMs = 0;
     machineRef.current.verifyDropMs = 0;
     setVerifyingCall(null);
