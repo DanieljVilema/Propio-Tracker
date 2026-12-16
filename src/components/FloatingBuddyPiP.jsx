@@ -9,24 +9,46 @@ import {
   Video,
   Mic,
   Target,
+  Pause,
+  Play,
+  Coffee,
+  XCircle,
 } from 'lucide-react';
 import { formatDurationHMS, formatDurationCompact } from '../utils/dateUtils';
 import { getStrings } from '../utils/i18n';
 
-function CallStatusBadge({ isCallActive, activeCallType, isSurgeActive, verifyingCall }) {
+function CallStatusBadge({
+  isCallActive,
+  activeCallType,
+  isSurgeActive,
+  verifyingCall,
+  isShiftOnline,
+  onlineShiftSeconds,
+  showIdleRollbackPrompt,
+}) {
+  const isShiftPaused = !isCallActive && !isShiftOnline && onlineShiftSeconds > 0;
   const bg = isCallActive
     ? isSurgeActive
       ? 'linear-gradient(135deg, #f59e0b, #d97706)'
       : activeCallType === 'VRI'
         ? 'linear-gradient(135deg, #8b5cf6, #6d28d9)'
         : 'linear-gradient(135deg, #10b981, #059669)'
-    : verifyingCall
+    : verifyingCall || showIdleRollbackPrompt
       ? 'linear-gradient(135deg, #f59e0b, #d97706)'
       : '#1a2130';
+
+  const dotColor = !isCallActive && !verifyingCall && !showIdleRollbackPrompt
+    ? isShiftOnline
+      ? '#4ade80'
+      : isShiftPaused
+        ? '#f59e0b'
+        : null
+    : null;
 
   return (
     <div
       style={{
+        position: 'relative',
         width: 38,
         height: 38,
         borderRadius: '11px',
@@ -35,9 +57,11 @@ function CallStatusBadge({ isCallActive, activeCallType, isSurgeActive, verifyin
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,
-        border: isCallActive
+        border: isCallActive || showIdleRollbackPrompt
           ? '1px solid rgba(255, 255, 255, 0.18)'
-          : '1px solid rgba(148, 163, 184, 0.22)',
+          : isShiftPaused
+            ? '1px solid rgba(245, 158, 11, 0.4)'
+            : '1px solid rgba(148, 163, 184, 0.22)',
       }}
     >
       {isCallActive ? (
@@ -46,10 +70,35 @@ function CallStatusBadge({ isCallActive, activeCallType, isSurgeActive, verifyin
         <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.72rem', fontWeight: 700, color: '#fff' }}>
           ...
         </span>
+      ) : showIdleRollbackPrompt ? (
+        <Coffee size={17} color="#0b0e14" />
       ) : (
-        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.82rem', fontWeight: 700, color: '#4ade80' }}>
+        <span
+          style={{
+            fontFamily: "'JetBrains Mono', monospace",
+            fontSize: '0.84rem',
+            fontWeight: 700,
+            color: isShiftPaused ? '#fbbf24' : '#4ade80',
+          }}
+        >
           $
         </span>
+      )}
+
+      {dotColor && (
+        <span
+          style={{
+            position: 'absolute',
+            right: -2,
+            bottom: -2,
+            width: 9,
+            height: 9,
+            borderRadius: '50%',
+            background: dotColor,
+            border: '2px solid #0e121a',
+            boxShadow: `0 0 6px ${dotColor}99`,
+          }}
+        />
       )}
     </div>
   );
@@ -66,6 +115,7 @@ function BuddyCardContent({
   onlineShiftSeconds = 0,
   isShiftOnline = false,
   waitingSeconds = 0,
+  showIdleRollbackPrompt = false,
   dailyGoalDollars,
   dailyTargetHours,
   dailyTargetLabel,
@@ -81,16 +131,22 @@ function BuddyCardContent({
   onStartManual,
   onSwitchCallType,
   onStopCall,
+  onDiscardCall,
+  onToggleShiftOnline,
+  onTrimIdleKeepOnline,
+  onTrimIdleAndPause,
+  onSnoozeIdlePrompt,
   onFocusMainApp,
 }) {
   const t = getStrings(lang);
+  const isShiftPaused = !isShiftOnline && onlineShiftSeconds > 0;
   const accentColor = isCallActive
     ? isSurgeActive
       ? '#fbbf24'
       : activeCallType === 'VRI'
         ? '#a78bfa'
         : '#4ade80'
-    : verifyingCall
+    : verifyingCall || showIdleRollbackPrompt
       ? '#fbbf24'
       : '#4ade80';
 
@@ -114,7 +170,6 @@ function BuddyCardContent({
 
   const todayFixed3 = Math.max(0, totalEarnedToday).toFixed(3);
   const todayWholeCents = todayFixed3.slice(0, -1);
-  const todayThirdDigit = todayFixed3.slice(-1);
 
   // Compact Xh Ym remaining label so minimal view never shows two competing HH:MM:SS clocks
   const compactRemainingLabel = isDailyGoalHit
@@ -127,6 +182,14 @@ function BuddyCardContent({
       : null;
   const realPerHr =
     onlineShiftSeconds >= 60 ? totalEarnedToday / (onlineShiftSeconds / 3600) : null;
+
+  const idleMins = Math.round(waitingSeconds / 60);
+  const canShowIdleErase =
+    isShiftOnline &&
+    !isCallActive &&
+    waitingSeconds >= 120 &&
+    Boolean(onTrimIdleKeepOnline) &&
+    Boolean(onTrimIdleAndPause);
 
   return (
     <div
@@ -162,13 +225,16 @@ function BuddyCardContent({
             cursor: 'pointer',
             padding: '2px 0',
           }}
-          title={expanded ? 'Click to collapse' : 'Click for today total, shift breakdown & controls'}
+          title={expanded ? 'Click to collapse' : 'Click for shift breakdown, break erase & controls'}
         >
           <CallStatusBadge
             isCallActive={isCallActive}
             activeCallType={activeCallType}
             isSurgeActive={isSurgeActive}
             verifyingCall={verifyingCall}
+            isShiftOnline={isShiftOnline}
+            onlineShiftSeconds={onlineShiftSeconds}
+            showIdleRollbackPrompt={showIdleRollbackPrompt}
           />
 
           <div
@@ -187,7 +253,7 @@ function BuddyCardContent({
                   <div
                     style={{
                       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                      fontSize: '1.44rem',
+                      fontSize: '1.42rem',
                       fontWeight: 800,
                       color: accentColor,
                       lineHeight: 1.04,
@@ -258,7 +324,7 @@ function BuddyCardContent({
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
-                    {isDailyGoalHit ? 'Shift hit ✓' : `${compactRemainingLabel} left`}
+                    {isDailyGoalHit ? t.buddyShiftHit : `${compactRemainingLabel} ${t.buddyLeftShort}`}
                   </div>
                 </div>
               </>
@@ -268,7 +334,7 @@ function BuddyCardContent({
                   <div
                     style={{
                       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                      fontSize: '1.52rem',
+                      fontSize: '1.5rem',
                       fontWeight: 800,
                       color: accentColor,
                       lineHeight: 1.04,
@@ -280,13 +346,15 @@ function BuddyCardContent({
                   </div>
                   <div
                     style={{
-                      fontSize: '0.74rem',
+                      fontSize: '0.73rem',
                       fontWeight: 600,
-                      color: verifyingCall
+                      color: verifyingCall || showIdleRollbackPrompt
                         ? '#fbbf24'
-                        : isShiftOnline && waitingSeconds >= 10
-                          ? '#38bdf8'
-                          : '#cbd5e1',
+                        : isShiftPaused
+                          ? '#fde68a'
+                          : isShiftOnline && waitingSeconds >= 10
+                            ? '#38bdf8'
+                            : '#cbd5e1',
                       fontVariantNumeric: 'tabular-nums',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
@@ -295,12 +363,16 @@ function BuddyCardContent({
                     }}
                   >
                     {verifyingCall
-                      ? `Verifying (${Math.floor(verifyingCall.elapsedSec)}s)...`
-                      : isShiftOnline && waitingSeconds >= 10
-                        ? `${t.buddyWaiting} ${formatDurationCompact(waitingSeconds)}${callsCountToday > 0 ? ` · ${callsCountToday}` : ''}`
-                        : callsCountToday > 0
-                          ? `${formatDurationCompact(totalSecondsToday)} · ${callsCountToday} ${t.buddyCalls}`
-                          : `${formatDurationCompact(totalSecondsToday)} ${t.buddyWorked}`}
+                      ? `${t.buddyVerifying} (${Math.floor(verifyingCall.elapsedSec)}s)...`
+                      : showIdleRollbackPrompt
+                        ? `${idleMins}m · ${t.buddyBreakPrompt}`
+                        : isShiftOnline && waitingSeconds >= 10
+                          ? `${t.buddyWaiting} ${formatDurationCompact(waitingSeconds)}${callsCountToday > 0 ? ` · ${callsCountToday}` : ''}`
+                          : isShiftPaused
+                            ? `${t.buddyPaused} · ${formatDurationCompact(totalSecondsToday)}`
+                            : callsCountToday > 0
+                              ? `${formatDurationCompact(totalSecondsToday)} · ${callsCountToday} ${t.buddyCalls}`
+                              : `${formatDurationCompact(totalSecondsToday)} ${t.buddyWorked}`}
                   </div>
                 </div>
 
@@ -315,18 +387,18 @@ function BuddyCardContent({
                   <div
                     style={{
                       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                      fontSize: '1.02rem',
+                      fontSize: '1rem',
                       fontWeight: 800,
                       color: isDailyGoalHit ? '#4ade80' : '#f8fafc',
                       lineHeight: 1.08,
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
-                    {isDailyGoalHit ? 'Done ✓' : compactRemainingLabel}
+                    {isDailyGoalHit ? t.buddyDone : compactRemainingLabel}
                   </div>
                   <div
                     style={{
-                      fontSize: '0.68rem',
+                      fontSize: '0.67rem',
                       fontWeight: 600,
                       color: isDailyGoalHit ? '#4ade80' : '#94a3b8',
                       marginTop: '3px',
@@ -348,16 +420,20 @@ function BuddyCardContent({
             width: 26,
             height: 26,
             borderRadius: '7px',
-            border: '1px solid rgba(148, 163, 184, 0.22)',
-            background: 'rgba(255, 255, 255, 0.06)',
+            border: showIdleRollbackPrompt
+              ? '1px solid rgba(251, 191, 36, 0.55)'
+              : '1px solid rgba(148, 163, 184, 0.22)',
+            background: showIdleRollbackPrompt
+              ? 'rgba(245, 158, 11, 0.18)'
+              : 'rgba(255, 255, 255, 0.06)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#cbd5e1',
+            color: showIdleRollbackPrompt ? '#fbbf24' : '#cbd5e1',
             cursor: 'pointer',
             flexShrink: 0,
           }}
-          title={expanded ? 'Collapse' : 'Show today total, shift breakdown & controls'}
+          title={expanded ? 'Collapse' : 'Show shift stats, break erase & controls'}
           aria-label={expanded ? 'Collapse floating buddy' : 'Expand floating buddy'}
         >
           {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -381,7 +457,7 @@ function BuddyCardContent({
             style={{
               height: '100%',
               width: `${todayPct}%`,
-              background: isSurgeActive
+              background: isSurgeActive || showIdleRollbackPrompt
                 ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
                 : 'linear-gradient(90deg, #16a34a, #4ade80)',
               borderRadius: 999,
@@ -391,12 +467,12 @@ function BuddyCardContent({
         </div>
       )}
 
-      {/* Expanded Drawer: Today's Total + Exact Shift Progress & $ Left + Active Goal + Controls */}
+      {/* Expanded Drawer (Deduplicated: Progress + 3-Stat Strip + Goal + Break Erase + Full Controls) */}
       {expanded && (
         <div
           style={{
-            marginTop: '10px',
-            paddingTop: '10px',
+            marginTop: '9px',
+            paddingTop: '9px',
             borderTop: '1px solid rgba(148, 163, 184, 0.14)',
             display: 'flex',
             flexDirection: 'column',
@@ -411,7 +487,7 @@ function BuddyCardContent({
               padding: '8px 10px',
             }}
           >
-            {/* Today's Running Total + Remaining $ */}
+            {/* Shift Target Progress + Remaining $ (no duplicate Today $ total) */}
             <div
               style={{
                 display: 'flex',
@@ -419,38 +495,25 @@ function BuddyCardContent({
                 alignItems: 'baseline',
                 marginBottom: '6px',
                 gap: '6px',
+                fontSize: '0.73rem',
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                <span style={{ fontSize: '0.7rem', color: '#94a3b8', letterSpacing: '0.05em', fontWeight: 700 }}>
-                  TODAY
-                </span>
-                <span
-                  className="font-mono"
-                  style={{ fontSize: '1.12rem', fontWeight: 800, color: '#4ade80', fontVariantNumeric: 'tabular-nums' }}
-                >
-                  ${todayWholeCents}
-                  {isCallActive && (
-                    <span style={{ fontSize: '0.72em', opacity: 0.62 }}>{todayThirdDigit}</span>
-                  )}
-                </span>
-                {isSurgeActive && (
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#fbbf24' }}>
-                    ⚡ Surge
-                  </span>
-                )}
-              </div>
-
+              <span style={{ color: '#cbd5e1', fontWeight: 600 }}>
+                {formatDurationCompact(totalSecondsToday)} / {dailyTargetLabel || `${dailyTargetHours}h`} ({todayPct.toFixed(0)}%)
+              </span>
               <span
                 className="font-mono"
                 style={{
-                  fontSize: '0.78rem',
+                  fontSize: '0.75rem',
                   color: isDailyGoalHit ? '#4ade80' : '#38bdf8',
                   fontWeight: 700,
                   flexShrink: 0,
                 }}
               >
-                {isDailyGoalHit ? 'Goal hit ✓' : `$${remainingTodayDollars.toFixed(2)} left`}
+                {isDailyGoalHit
+                  ? t.buddyShiftHit
+                  : `$${remainingTodayDollars.toFixed(2)} ${t.buddyLeftShort}`}
               </span>
             </div>
 
@@ -476,68 +539,85 @@ function BuddyCardContent({
               />
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: '0.72rem',
-                color: '#cbd5e1',
-                marginTop: '6px',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              <span>
-                {formatDurationCompact(totalSecondsToday)} / {dailyTargetLabel || `${dailyTargetHours}h`} ({todayPct.toFixed(0)}%)
-              </span>
-              {!isDailyGoalHit && isCallActive && (
-                <span className="font-mono" style={{ color: '#f8fafc', fontWeight: 600 }}>
-                  {formatDurationHMS(safeRemainingSec)} left
-                </span>
-              )}
-            </div>
-
-            {(realPerHr !== null || todaySurgeBonusDollars >= 0.01 || callsCountToday > 0) && (
+            {!isDailyGoalHit && isCallActive && (
               <div
                 className="font-mono"
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '6px 10px',
-                  fontSize: '0.69rem',
+                  justifyContent: 'space-between',
+                  fontSize: '0.68rem',
                   color: '#94a3b8',
-                  marginTop: '6px',
-                  paddingTop: '5px',
-                  borderTop: '1px solid rgba(148, 163, 184, 0.1)',
+                  marginTop: '5px',
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                {realPerHr !== null && (
-                  <span>
-                    {t.buddyRealHr}: <strong style={{ color: '#4ade80' }}>${realPerHr.toFixed(2)}/h</strong>
-                  </span>
-                )}
-                {utilPct !== null && (
-                  <span>
-                    {t.buddyUtil}: <strong style={{ color: '#38bdf8' }}>{utilPct}%</strong>
-                  </span>
-                )}
-                {callsCountToday > 0 && (
+                <span>{isSurgeActive ? '⚡ Surge' : activeCallType}</span>
+                <span style={{ color: '#f8fafc', fontWeight: 600 }}>
+                  {formatDurationHMS(safeRemainingSec)} {t.buddyLeftShort}
+                </span>
+              </div>
+            )}
+
+            {/* Clean 3-Stat KPI Strip: Online Shift | Real $/h | Util % */}
+            <div
+              className="font-mono"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '5px 8px',
+                fontSize: '0.69rem',
+                color: '#94a3b8',
+                marginTop: '7px',
+                paddingTop: '6px',
+                borderTop: '1px solid rgba(148, 163, 184, 0.1)',
+              }}
+            >
+              <span>
+                {isShiftPaused ? (
+                  <strong style={{ color: '#fbbf24' }}>
+                    {t.buddyPaused} {formatDurationCompact(onlineShiftSeconds)}
+                  </strong>
+                ) : onlineShiftSeconds >= 60 ? (
+                  <>
+                    {t.buddyOnline}:{' '}
+                    <strong style={{ color: '#e2e8f0' }}>
+                      {formatDurationCompact(onlineShiftSeconds)}
+                    </strong>
+                  </>
+                ) : (
                   <span>
                     {callsCountToday} {t.buddyCalls}
                   </span>
                 )}
-                {todaySurgeBonusDollars >= 0.01 && (
-                  <span style={{ color: '#fbbf24', fontWeight: 600 }}>
-                    ⚡ +${todaySurgeBonusDollars.toFixed(2)}
-                  </span>
-                )}
-              </div>
-            )}
+              </span>
+
+              {realPerHr !== null && (
+                <span>
+                  {t.buddyRealHr}:{' '}
+                  <strong style={{ color: '#4ade80' }}>${realPerHr.toFixed(2)}/h</strong>
+                </span>
+              )}
+
+              {utilPct !== null && (
+                <span>
+                  {t.buddyUtil}:{' '}
+                  <strong style={{ color: '#38bdf8' }}>{utilPct}%</strong>
+                </span>
+              )}
+
+              {todaySurgeBonusDollars >= 0.01 && (
+                <span style={{ color: '#fbbf24', fontWeight: 700 }}>
+                  ⚡+${todaySurgeBonusDollars.toFixed(2)}
+                </span>
+              )}
+            </div>
 
             {activeGoalLabel && (
               <div
                 style={{
-                  fontSize: '0.72rem',
+                  fontSize: '0.71rem',
                   color: '#cbd5e1',
                   marginTop: '6px',
                   paddingTop: '6px',
@@ -558,6 +638,92 @@ function BuddyCardContent({
             )}
           </div>
 
+          {/* 1-Click Stepped-Away / 15m Break Erase Bar (visible when Online & idle >= 2m) */}
+          {canShowIdleErase && (
+            <div
+              className="font-mono"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '5px',
+                padding: '6px 8px',
+                borderRadius: '8px',
+                background: showIdleRollbackPrompt
+                  ? 'rgba(245, 158, 11, 0.16)'
+                  : 'rgba(245, 158, 11, 0.08)',
+                border: showIdleRollbackPrompt
+                  ? '1px solid rgba(251, 191, 36, 0.5)'
+                  : '1px solid rgba(251, 191, 36, 0.28)',
+                fontSize: '0.68rem',
+                color: '#fde68a',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
+                <Coffee size={11} color="#fbbf24" />
+                {t.eraseIdlePrefix} {idleMins}m:
+              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => onTrimIdleKeepOnline(waitingSeconds)}
+                  style={{
+                    border: '1px solid rgba(74, 222, 128, 0.45)',
+                    background: 'rgba(34, 197, 94, 0.18)',
+                    color: '#86efac',
+                    borderRadius: '6px',
+                    padding: '3px 7px',
+                    fontSize: '0.67rem',
+                    fontWeight: 700,
+                    fontFamily: 'inherit',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {t.backNow}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTrimIdleAndPause(waitingSeconds)}
+                  style={{
+                    border: '1px solid rgba(251, 191, 36, 0.48)',
+                    background: 'rgba(245, 158, 11, 0.2)',
+                    color: '#fde68a',
+                    borderRadius: '6px',
+                    padding: '3px 7px',
+                    fontSize: '0.67rem',
+                    fontWeight: 700,
+                    fontFamily: 'inherit',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {t.pauseShort}
+                </button>
+                {showIdleRollbackPrompt && onSnoozeIdlePrompt && (
+                  <button
+                    type="button"
+                    onClick={onSnoozeIdlePrompt}
+                    style={{
+                      border: '1px solid rgba(148, 163, 184, 0.3)',
+                      background: 'rgba(255, 255, 255, 0.06)',
+                      color: '#cbd5e1',
+                      borderRadius: '6px',
+                      padding: '3px 6px',
+                      fontSize: '0.66rem',
+                      fontWeight: 600,
+                      fontFamily: 'inherit',
+                      cursor: 'pointer',
+                    }}
+                    title="Keep as waiting in slow queue (snooze 30m)"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Action Buttons Row */}
           <div style={{ display: 'flex', gap: '6px' }}>
             {isCallActive ? (
               <>
@@ -581,7 +747,7 @@ function BuddyCardContent({
                     gap: 5,
                   }}
                 >
-                  <PhoneOff size={12} /> END CALL
+                  <PhoneOff size={12} /> {t.buddyEndCall}
                 </button>
                 {onSwitchCallType && (
                   <button
@@ -590,7 +756,7 @@ function BuddyCardContent({
                     style={{
                       border: `1px solid ${activeCallType === 'VRI' ? '#a78bfa' : 'rgba(74, 222, 128, 0.45)'}`,
                       borderRadius: '8px',
-                      padding: '8px 10px',
+                      padding: '8px 9px',
                       background:
                         activeCallType === 'VRI'
                           ? 'rgba(167, 139, 250, 0.18)'
@@ -606,30 +772,86 @@ function BuddyCardContent({
                     {activeCallType === 'VRI' ? 'VRI' : 'OPI'}
                   </button>
                 )}
+                {onDiscardCall && (
+                  <button
+                    type="button"
+                    onClick={onDiscardCall}
+                    style={{
+                      border: '1px solid rgba(239, 68, 68, 0.4)',
+                      borderRadius: '8px',
+                      padding: '8px 8px',
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      color: '#fca5a5',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    title="Discard accidental / ghost call without logging"
+                    aria-label="Discard active call"
+                  >
+                    <XCircle size={13} />
+                  </button>
+                )}
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => onStartManual('OPI')}
-                style={{
-                  flex: 1,
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '8px 10px',
-                  background: '#16a34a',
-                  color: '#fff',
-                  fontWeight: 700,
-                  fontSize: '0.72rem',
-                  fontFamily: 'inherit',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 5,
-                }}
-              >
-                <Phone size={12} /> START CALL
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onStartManual('OPI')}
+                  style={{
+                    flex: 1,
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '8px 8px',
+                    background: '#16a34a',
+                    color: '#fff',
+                    fontWeight: 700,
+                    fontSize: '0.71rem',
+                    fontFamily: 'inherit',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Phone size={12} /> {t.buddyStartCall}
+                </button>
+                {onToggleShiftOnline && (
+                  <button
+                    type="button"
+                    onClick={onToggleShiftOnline}
+                    style={{
+                      border: isShiftOnline
+                        ? '1px solid rgba(245, 158, 11, 0.48)'
+                        : '1px solid rgba(74, 222, 128, 0.42)',
+                      borderRadius: '8px',
+                      padding: '8px 9px',
+                      background: isShiftOnline
+                        ? 'rgba(245, 158, 11, 0.14)'
+                        : 'rgba(34, 197, 94, 0.12)',
+                      color: isShiftOnline ? '#fde68a' : '#86efac',
+                      fontWeight: 700,
+                      fontSize: '0.7rem',
+                      fontFamily: 'inherit',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 4,
+                    }}
+                    title={isShiftOnline ? 'Pause online shift timer' : 'Start or resume online shift timer'}
+                  >
+                    {isShiftOnline ? <Pause size={11} /> : <Play size={11} />}
+                    {isShiftOnline
+                      ? t.buddyPause
+                      : isShiftPaused
+                        ? t.buddyResume
+                        : t.buddyStartShift}
+                  </button>
+                )}
+              </>
             )}
 
             <button
@@ -638,11 +860,11 @@ function BuddyCardContent({
               style={{
                 border: '1px solid rgba(148, 163, 184, 0.24)',
                 borderRadius: '8px',
-                padding: '8px 10px',
+                padding: '8px 9px',
                 background: 'rgba(255, 255, 255, 0.06)',
                 color: '#e2e8f0',
                 fontWeight: 600,
-                fontSize: '0.72rem',
+                fontSize: '0.71rem',
                 fontFamily: 'inherit',
                 cursor: 'pointer',
                 display: 'flex',
@@ -670,6 +892,7 @@ export function FloatingBuddyRenderer({
   onlineShiftSeconds = 0,
   isShiftOnline = false,
   waitingSeconds = 0,
+  showIdleRollbackPrompt = false,
   dailyGoalDollars = 52.8,
   dailyTargetHours = 8,
   dailyTargetLabel = '8h',
@@ -685,6 +908,11 @@ export function FloatingBuddyRenderer({
   onStartManual,
   onSwitchCallType,
   onStopCall,
+  onDiscardCall,
+  onToggleShiftOnline,
+  onTrimIdleKeepOnline,
+  onTrimIdleAndPause,
+  onSnoozeIdlePrompt,
 }) {
   const focusMain = () => window.focus();
 
@@ -699,6 +927,7 @@ export function FloatingBuddyRenderer({
     onlineShiftSeconds,
     isShiftOnline,
     waitingSeconds,
+    showIdleRollbackPrompt,
     dailyGoalDollars,
     dailyTargetHours,
     dailyTargetLabel,
@@ -714,6 +943,11 @@ export function FloatingBuddyRenderer({
     onStartManual,
     onSwitchCallType,
     onStopCall,
+    onDiscardCall,
+    onToggleShiftOnline,
+    onTrimIdleKeepOnline,
+    onTrimIdleAndPause,
+    onSnoozeIdlePrompt,
   };
 
   if (buddy.pipWindow) {
@@ -730,7 +964,7 @@ export function FloatingBuddyRenderer({
           position: 'fixed',
           bottom: 20,
           right: 20,
-          width: buddy.expanded ? 336 : 324,
+          width: buddy.expanded ? 348 : 330,
           borderRadius: 14,
           overflow: 'hidden',
           boxShadow: '0 18px 42px rgba(0, 0, 0, 0.72)',

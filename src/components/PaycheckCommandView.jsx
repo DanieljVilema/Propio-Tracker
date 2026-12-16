@@ -187,6 +187,8 @@ export function PaycheckCommandView({
   onAdjustShiftSeconds,
   onSetExactShiftSeconds,
   onResetShiftOnly,
+  onTrimIdleKeepOnline,
+  onTrimIdleAndPause,
   localDailyHistory,
   payPeriodSnap,
   callsToday,
@@ -1048,6 +1050,66 @@ export function PaycheckCommandView({
             </button>
           )}
 
+          {/* 1-Click Compact Stepped-Away Split Pill (only appears when Online & idle >= 2m) */}
+          {isShiftOnline && !isCallActive && waitingSeconds >= 120 && onTrimIdleKeepOnline && onTrimIdleAndPause && (
+            <div
+              className="font-mono"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.28rem',
+                padding: '0.18rem 0.24rem 0.18rem 0.52rem',
+                borderRadius: '8px',
+                background: 'rgba(245, 158, 11, 0.08)',
+                border: '1px solid rgba(245, 158, 11, 0.34)',
+                fontSize: '0.71rem',
+                color: '#fde68a',
+              }}
+              title="Erase the idle minutes since your last call and either restart waiting now or pause your shift"
+            >
+              <Coffee size={12} color="#fbbf24" />
+              <span>
+                {t.eraseIdlePrefix} {Math.round(waitingSeconds / 60)}m:
+              </span>
+              <button
+                type="button"
+                onClick={() => onTrimIdleKeepOnline(waitingSeconds)}
+                style={{
+                  border: '1px solid rgba(74, 222, 128, 0.42)',
+                  background: 'rgba(34, 197, 94, 0.14)',
+                  color: '#86efac',
+                  borderRadius: '6px',
+                  padding: '0.16rem 0.46rem',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  cursor: 'pointer',
+                }}
+                title="Erase idle time, reset wait timer to 0m, and stay Online ready for calls"
+              >
+                {t.backNow}
+              </button>
+              <button
+                type="button"
+                onClick={() => onTrimIdleAndPause(waitingSeconds)}
+                style={{
+                  border: '1px solid rgba(251, 191, 36, 0.45)',
+                  background: 'rgba(245, 158, 11, 0.16)',
+                  color: '#fde68a',
+                  borderRadius: '6px',
+                  padding: '0.16rem 0.46rem',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  cursor: 'pointer',
+                }}
+                title="Erase idle time and pause your online shift timer immediately"
+              >
+                {t.pauseShort}
+              </button>
+            </div>
+          )}
+
           {/* Base Rate Pill */}
           <button
             type="button"
@@ -1235,6 +1297,33 @@ export function PaycheckCommandView({
               {isShiftOnline ? <Pause size={13} /> : <Play size={13} />}
               {isShiftOnline ? t.pauseShift : t.resumeShift}
             </button>
+
+            {isShiftOnline && !isCallActive && waitingSeconds >= 120 && onTrimIdleKeepOnline && onTrimIdleAndPause && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTrimIdleKeepOnline(waitingSeconds);
+                    setShowShiftEditor(false);
+                  }}
+                  className="ghost-action font-mono"
+                  style={{ padding: '0.3rem 0.58rem', fontSize: '0.73rem', color: '#86efac', borderColor: 'rgba(74, 222, 128, 0.38)' }}
+                >
+                  <Coffee size={12} /> -{Math.round(waitingSeconds / 60)}m · {t.backNow}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTrimIdleAndPause(waitingSeconds);
+                    setShowShiftEditor(false);
+                  }}
+                  className="ghost-action font-mono"
+                  style={{ padding: '0.3rem 0.58rem', fontSize: '0.73rem', color: '#fde68a', borderColor: 'rgba(251, 191, 36, 0.42)' }}
+                >
+                  -{Math.round(waitingSeconds / 60)}m · {t.pauseShort}
+                </button>
+              </>
+            )}
 
             {onAdjustShiftSeconds && (
               <>

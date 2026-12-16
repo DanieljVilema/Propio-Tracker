@@ -1824,6 +1824,39 @@ export default function App() {
     [todayISO, totalSecondsToday, waitingSeconds]
   );
 
+  // Trim forgotten idle waiting time and STAY Online starting fresh from 0m right now
+  const handleTrimIdleAndKeepOnline = useCallback(
+    (trimSec = waitingSeconds) => {
+      const now = Date.now();
+      setShiftNowMs(now);
+      setIdlePromptSnoozedUntilMs(0);
+      setAutoPauseNotice(null);
+      setShiftState((prev) => {
+        const sameDay = prev.dateISO === todayISO;
+        const baseAcc = sameDay ? prev.accumulatedSec : 0;
+        const liveDelta =
+          sameDay && prev.isOnline && prev.segmentStartMs
+            ? Math.max(0, (now - prev.segmentStartMs) / 1000)
+            : 0;
+        const trimmed = Math.max(
+          Math.round(totalSecondsToday),
+          Math.max(0, Math.round(baseAcc + liveDelta - Math.max(0, trimSec)))
+        );
+        return {
+          dateISO: todayISO,
+          accumulatedSec: trimmed,
+          isOnline: true,
+          segmentStartMs: now,
+        };
+      });
+    },
+    [todayISO, totalSecondsToday, waitingSeconds]
+  );
+
+  const handleSnoozeIdlePrompt = useCallback(() => {
+    setIdlePromptSnoozedUntilMs(Date.now() + 30 * 60 * 1000);
+  }, []);
+
   // Safeguard 1: Auto-pause online shift if Edge Auto-Sensor detects portal tab closed for > 2 min
   useEffect(() => {
     if (!shiftState.isOnline || isCallActive || !isExtBridgeConnected) {
@@ -1863,7 +1896,7 @@ export default function App() {
     shiftState.isOnline &&
     shiftState.dateISO === todayISO &&
     !isCallActive &&
-    waitingSeconds >= 45 * 60 &&
+    waitingSeconds >= 15 * 60 &&
     shiftNowMs >= idlePromptSnoozedUntilMs;
 
   // Live call surge calculation (locked onto matching window even after that window ends!)
@@ -2192,24 +2225,32 @@ export default function App() {
           }}
         >
           <span>
-            <strong>{t.stillOnShift}</strong> {Math.round(waitingSeconds / 60)}m {t.idleSinceLast}
+            <strong>{t.didYouTakeBreak}</strong> {Math.round(waitingSeconds / 60)}m {t.idleSinceLast}
           </span>
           <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => setIdlePromptSnoozedUntilMs(Date.now() + 45 * 60 * 1000)}
-              className="ghost-action"
-              style={{ padding: '0.3rem 0.68rem', fontSize: '0.75rem', color: '#fef3c7', borderColor: 'rgba(251, 191, 36, 0.45)' }}
+              onClick={() => handleTrimIdleAndKeepOnline(waitingSeconds)}
+              className="btn btn-primary"
+              style={{ padding: '0.32rem 0.72rem', fontSize: '0.75rem', background: '#22c55e', color: '#0b0e14' }}
             >
-              {t.keepRunning}
+              {t.eraseIdlePrefix} -{Math.round(waitingSeconds / 60)}m · {t.backNow}
             </button>
             <button
               type="button"
               onClick={() => handleTrimIdleAndPause(waitingSeconds)}
               className="btn btn-primary"
-              style={{ padding: '0.32rem 0.75rem', fontSize: '0.75rem', background: '#f59e0b', color: '#0b0e14' }}
+              style={{ padding: '0.32rem 0.72rem', fontSize: '0.75rem', background: '#f59e0b', color: '#0b0e14' }}
             >
-              {t.trimAndPause} (-{Math.round(waitingSeconds / 60)}m)
+              {t.eraseIdlePrefix} -{Math.round(waitingSeconds / 60)}m · {t.pauseShort}
+            </button>
+            <button
+              type="button"
+              onClick={handleSnoozeIdlePrompt}
+              className="ghost-action"
+              style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', color: '#fef3c7', borderColor: 'rgba(251, 191, 36, 0.45)' }}
+            >
+              {t.slowQueue}
             </button>
           </div>
         </div>
@@ -2361,6 +2402,8 @@ export default function App() {
         onAdjustShiftSeconds={handleAdjustShiftSeconds}
         onSetExactShiftSeconds={handleSetExactShiftSeconds}
         onResetShiftOnly={handleResetShiftOnly}
+        onTrimIdleKeepOnline={handleTrimIdleAndKeepOnline}
+        onTrimIdleAndPause={handleTrimIdleAndPause}
         localDailyHistory={localDailyHistory}
         payPeriodSnap={payPeriodSnap}
         callsToday={callsToday}
@@ -2550,6 +2593,7 @@ export default function App() {
         onlineShiftSeconds={onlineShiftSeconds}
         isShiftOnline={shiftState.isOnline && shiftState.dateISO === todayISO}
         waitingSeconds={waitingSeconds}
+        showIdleRollbackPrompt={showIdleRollbackPrompt}
         dailyGoalDollars={dailyGoalDollars}
         dailyTargetHours={activeTodayTargetHours}
         dailyTargetLabel={payPeriodSnap.activeSimHoursLabel}
@@ -2557,7 +2601,7 @@ export default function App() {
         remainingTodayLabel={payPeriodSnap.rawRemainingTodayHoursLabel}
         activeGoalLabel={
           payPeriodSnap.activeGoal
-            ? `Funding ${payPeriodSnap.activeGoal.name} · $${payPeriodSnap.activeGoal.remainingDollars.toFixed(2)} left`
+            ? `${t.buddyFunding} ${payPeriodSnap.activeGoal.name} · $${payPeriodSnap.activeGoal.remainingDollars.toFixed(2)} ${t.buddyLeftShort}`
             : ''
         }
         isCallActive={isCallActive}
@@ -2569,6 +2613,11 @@ export default function App() {
         onStartManual={handleStartManualCall}
         onSwitchCallType={setActiveCallType}
         onStopCall={handleStopCall}
+        onDiscardCall={handleDiscardActiveCall}
+        onToggleShiftOnline={handleToggleShiftOnline}
+        onTrimIdleKeepOnline={handleTrimIdleAndKeepOnline}
+        onTrimIdleAndPause={handleTrimIdleAndPause}
+        onSnoozeIdlePrompt={handleSnoozeIdlePrompt}
       />
     </div>
   );

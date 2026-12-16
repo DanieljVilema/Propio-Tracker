@@ -5,7 +5,8 @@ function hydratePipDocument(win) {
   doc.title = 'Shift Buddy';
   doc.body.style.margin = '0';
   doc.body.style.background = '#0e121a';
-  doc.body.style.overflow = 'hidden';
+  doc.body.style.overflowX = 'hidden';
+  doc.body.style.overflowY = 'auto';
 
   const fontLink = doc.createElement('link');
   fontLink.rel = 'stylesheet';
@@ -16,7 +17,9 @@ function hydratePipDocument(win) {
   const style = doc.createElement('style');
   style.textContent = `
     * { box-sizing: border-box; }
-    body { margin: 0; background: #0e121a; overflow: hidden; -webkit-font-smoothing: antialiased; }
+    body { margin: 0; background: #0e121a; overflow-x: hidden; overflow-y: auto; -webkit-font-smoothing: antialiased; }
+    body::-webkit-scrollbar { width: 4px; }
+    body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 999px; }
     button:focus-visible { outline: 1px solid #38bdf8; outline-offset: 1px; }
   `;
   doc.head.appendChild(style);
@@ -44,8 +47,8 @@ export function useFloatingBuddy() {
 
     try {
       const win = await window.documentPictureInPicture.requestWindow({
-        width: 332,
-        height: 88,
+        width: 336,
+        height: 92,
       });
 
       hydratePipDocument(win);
@@ -76,7 +79,7 @@ export function useFloatingBuddy() {
       const next = !prev;
       if (pipWindow) {
         try {
-          pipWindow.resizeTo(344, next ? 268 : 88);
+          pipWindow.resizeTo(356, next ? 320 : 92);
         } catch {
           // Ignore if OS restricts resize
         }
