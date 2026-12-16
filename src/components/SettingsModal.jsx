@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Sliders, RotateCcw } from 'lucide-react';
+import { parseDecimalInput } from '../utils/rateWindowEngine';
 
 export function SettingsModal({
   settings,
@@ -20,12 +21,12 @@ export function SettingsModal({
 
   const handleSave = (e) => {
     e.preventDefault();
-    const parsedOpi = Math.max(0.01, parseFloat(opiRate) || 0.11);
-    const parsedVri = Math.max(0.01, parseFloat(vriRate) || parsedOpi);
-    const parsedSurge = Math.max(0.01, parseFloat(surgeRate) || parsedOpi);
-    const parsedShiftHrs = Math.min(16, Math.max(1, parseFloat(shiftTargetHours) || 8));
-    const parsedTax = Math.min(60, Math.max(0, parseFloat(taxReservePct) || 0));
-    const parsedFee = Math.min(200, Math.max(0, parseFloat(transferFeeFlat) || 0));
+    const parsedOpi = Math.max(0.01, parseDecimalInput(opiRate) || 0.11);
+    const parsedVri = Math.max(0.01, parseDecimalInput(vriRate) || parsedOpi);
+    const parsedSurge = Math.max(0.01, parseDecimalInput(surgeRate) || parsedOpi);
+    const parsedShiftHrs = Math.min(16, Math.max(1, parseDecimalInput(shiftTargetHours) || 8));
+    const parsedTax = Math.min(60, Math.max(0, parseDecimalInput(taxReservePct) || 0));
+    const parsedFee = Math.min(200, Math.max(0, parseDecimalInput(transferFeeFlat) || 0));
     const parsedLag = Math.min(21, Math.max(0, parseInt(paydayLagDays, 10) || 0));
 
     onUpdateSettings({
@@ -73,9 +74,8 @@ export function SettingsModal({
                   OPI ($/min)
                 </label>
                 <input
-                  type="number"
-                  step="0.001"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
                   className="input font-mono"
                   value={opiRate}
                   onChange={(e) => setOpiRate(e.target.value)}
@@ -86,9 +86,8 @@ export function SettingsModal({
                   VRI ($/min)
                 </label>
                 <input
-                  type="number"
-                  step="0.001"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
                   className="input font-mono"
                   value={vriRate}
                   onChange={(e) => setVriRate(e.target.value)}
@@ -99,9 +98,8 @@ export function SettingsModal({
                   Default Surge ($/min)
                 </label>
                 <input
-                  type="number"
-                  step="0.001"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
                   className="input font-mono"
                   value={surgeRate}
                   onChange={(e) => setSurgeRate(e.target.value)}

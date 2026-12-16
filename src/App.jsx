@@ -42,75 +42,14 @@ import {
 } from './utils/dateUtils';
 import { computePayPeriodSnapshot } from './utils/payPeriodEngine';
 import { getStrings } from './utils/i18n';
-
-function hhmmToTodayMs(hhmm, dateISO) {
-  if (!hhmm || typeof hhmm !== 'string' || !hhmm.includes(':')) return null;
-  const [hStr, mStr] = hhmm.split(':');
-  const h = parseInt(hStr, 10);
-  const m = parseInt(mStr, 10);
-  if (isNaN(h) || isNaN(m)) return null;
-  const [y, mo, d] = dateISO.split('-').map((n) => parseInt(n, 10));
-  return new Date(y, mo - 1, d, h, m, 0, 0).getTime();
-}
-
-function addMinutesToHHMM(hhmm, addMins) {
-  if (!hhmm || !hhmm.includes(':')) return hhmm;
-  const [hStr, mStr] = hhmm.split(':');
-  const total = Math.min(23 * 60 + 59, parseInt(hStr, 10) * 60 + parseInt(mStr, 10) + addMins);
-  const nh = Math.floor(total / 60);
-  const nm = total % 60;
-  return `${String(nh).padStart(2, '0')}:${String(nm).padStart(2, '0')}`;
-}
-
-function getRateWindowState(rateWindow, nowMs, todayISO) {
-  if (!rateWindow || rateWindow.dateISO !== todayISO) return { status: 'none', startMs: null, endMs: null };
-  const startMs = hhmmToTodayMs(rateWindow.startTime, todayISO);
-  const endMs = hhmmToTodayMs(rateWindow.endTime, todayISO);
-  if (!startMs || !endMs || endMs <= startMs) return { status: 'none', startMs: null, endMs: null };
-  if (nowMs >= startMs && nowMs < endMs) return { status: 'active', startMs, endMs };
-  if (nowMs < startMs) return { status: 'scheduled', startMs, endMs };
-  return { status: 'expired', startMs, endMs };
-}
-
-/**
- * Computes call earnings with an optional scheduled Rate Window.
- * - Default ('start'): All-or-nothing by call start time — if the call starts
- *   inside the window, 100% of its duration is billed at the boosted rate (even
- *   if it finishes after the window ends), matching real interpreter statements.
- * - Optional ('split'): Only the exact overlapping seconds are billed at boostRate.
- */
-function computeSplitCallEarnings(startMs, endMs, baseRate, rateWindow, todayISO) {
-  const safeEnd = Math.max(startMs, endMs);
-  const totalSec = (safeEnd - startMs) / 1000;
-  if (!rateWindow || rateWindow.dateISO !== todayISO) {
-    return { earnings: (totalSec / 60) * baseRate, boostedSec: 0, effectiveRate: baseRate };
-  }
-  const wStart = hhmmToTodayMs(rateWindow.startTime, todayISO);
-  const wEnd = hhmmToTodayMs(rateWindow.endTime, todayISO);
-  if (!wStart || !wEnd || wEnd <= wStart) {
-    return { earnings: (totalSec / 60) * baseRate, boostedSec: 0, effectiveRate: baseRate };
-  }
-  const boostRate = Number(rateWindow.rate || baseRate);
-  const rule = rateWindow.rule || 'start';
-
-  if (rule === 'start') {
-    const qualifies = startMs >= wStart && startMs < wEnd;
-    const appliedRate = qualifies ? boostRate : baseRate;
-    return {
-      earnings: (totalSec / 60) * appliedRate,
-      boostedSec: qualifies ? totalSec : 0,
-      effectiveRate: appliedRate,
-    };
-  }
-
-  const overlapStart = Math.max(startMs, wStart);
-  const overlapEnd = Math.min(safeEnd, wEnd);
-  const boostedSec = Math.max(0, (overlapEnd - overlapStart) / 1000);
-  const normalSec = Math.max(0, totalSec - boostedSec);
-  const earnings = (normalSec / 60) * baseRate + (boostedSec / 60) * boostRate;
-  const effectiveRate = totalSec > 0 ? (earnings / totalSec) * 60 : baseRate;
-  return { earnings, boostedSec, effectiveRate };
-}
+import {
+  hhmmToDateMs,
+  addMinutesToHHMM,
+  getSingleWindowState,
+  computeCallEarningsWithWindows,
+  applyWindowToCalls,
+  revertCallsForDeletedWindow,
+} from './utils/rateWindowEngine';
 
 function loadJson(key, fallback) {
   try {
@@ -154,10 +93,29 @@ export default function App() {
 
   const [todayISO, setTodayISO] = useState(() => getTodayISO());
 
-  // Optional time-boxed Rate Window (e.g. Propio email: "09:30–10:30 at $0.15/m")
-  const [rateWindow, setRateWindow] = useState(() => {
-    const saved = loadJson('propio_rate_window_v2', null);
-    return saved && saved.dateISO === getTodayISO() ? saved : null;
+  // Multi-slot Surge / Boosted Rate Windows (supports multiple slots per day & past dates)
+  const [rateWindows, setRateWindows] = useState(() => {
+    const savedList = loadJson('propio_rate_windows_v2', null);
+    if (Array.isArray(savedList)) {
+      return savedList.filter((w) => w && w.dateISO && w.startTime && w.endTime);
+    }
+    const legacy = loadJson('propio_rate_window_v2', null);
+    if (legacy && legacy.dateISO && legacy.startTime && legacy.endTime) {
+      return [
+        {
+          id: legacy.id || crypto.randomUUID(),
+          dateISO: legacy.dateISO,
+          startTime: legacy.startTime,
+          endTime: legacy.endTime,
+          sourceZone: legacy.sourceZone || 'local',
+          sourceStartTime: legacy.sourceStartTime || legacy.startTime,
+          sourceEndTime: legacy.sourceEndTime || legacy.endTime,
+          rate: Number(legacy.rate || 0.14),
+          rule: legacy.rule === 'split' ? 'split' : 'start',
+        },
+      ];
+    }
+    return [];
   });
   const [clockMs, setClockMs] = useState(() => Date.now());
 
@@ -415,18 +373,25 @@ export default function App() {
     return saved === null ? true : saved === 'true';
   });
 
-  // Lightweight 1s clock tick only while a Rate Window is configured
+  const hasTodayRateWindows = useMemo(
+    () => rateWindows.some((w) => w.dateISO === todayISO),
+    [rateWindows, todayISO]
+  );
+
+  // Lightweight 1s clock tick while any Surge Window is configured for today or a call is live
   useEffect(() => {
-    if (!rateWindow) return undefined;
+    if (!hasTodayRateWindows && !isCallActive) return undefined;
     const id = setInterval(() => setClockMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [rateWindow]);
+  }, [hasTodayRateWindows, isCallActive]);
 
-  const rateWindowInfo = useMemo(
-    () => getRateWindowState(rateWindow, clockMs, todayISO),
-    [rateWindow, clockMs, todayISO]
-  );
-  const isRateWindowLive = rateWindowInfo.status === 'active';
+  const activeRateWindowNow = useMemo(() => {
+    const live = rateWindows
+      .filter((w) => w.dateISO === todayISO && getSingleWindowState(w, clockMs, todayISO).status === 'active')
+      .sort((a, b) => Number(b.rate || 0) - Number(a.rate || 0));
+    return live[0] || null;
+  }, [rateWindows, clockMs, todayISO]);
+  const isRateWindowLive = Boolean(activeRateWindowNow);
 
   const getBaseRate = useCallback(
     (callType = 'OPI') => (callType === 'VRI' ? settings.vriRate : settings.opiRate),
@@ -435,10 +400,10 @@ export default function App() {
 
   const getEffectiveRate = useCallback(
     (callType = 'OPI') => {
-      if (isRateWindowLive && rateWindow?.rate) return Number(rateWindow.rate);
+      if (isRateWindowLive && activeRateWindowNow?.rate) return Number(activeRateWindowNow.rate);
       return getBaseRate(callType);
     },
-    [isRateWindowLive, rateWindow, getBaseRate]
+    [isRateWindowLive, activeRateWindowNow, getBaseRate]
   );
 
   const extractBackupMeta = useCallback((snap) => {
@@ -485,6 +450,9 @@ export default function App() {
           biweekly: snap.plannedDaysByMode.biweekly ?? null,
           monthly: snap.plannedDaysByMode.monthly ?? null,
         });
+      }
+      if (Array.isArray(snap.rateWindows)) {
+        setRateWindows(snap.rateWindows);
       }
       if (snap.activeDateISO === todayISO) {
         if (Array.isArray(snap.callsToday)) {
@@ -642,8 +610,7 @@ export default function App() {
     localStorage.setItem('propio_planned_days_by_mode_v2', JSON.stringify(plannedDaysByMode));
     localStorage.setItem('propio_include_today_v2', String(includeRestOfToday));
     localStorage.setItem('propio_autofit_goal_v2', String(isAutoFitGoal));
-    if (rateWindow) localStorage.setItem('propio_rate_window_v2', JSON.stringify(rateWindow));
-    else localStorage.removeItem('propio_rate_window_v2');
+    localStorage.setItem('propio_rate_windows_v2', JSON.stringify(rateWindows));
   }, [
     settings,
     goals,
@@ -652,7 +619,7 @@ export default function App() {
     plannedDaysByMode,
     includeRestOfToday,
     isAutoFitGoal,
-    rateWindow,
+    rateWindows,
   ]);
 
   const backupDataHash = useMemo(
@@ -710,6 +677,7 @@ export default function App() {
         manualSecondsAdj,
         activeDateISO: todayISO,
         callsToday,
+        rateWindows,
       });
       await syncDaySummary(user, myFriendCode, todayISO, completedStatsToday);
       lastBackedUpHashRef.current = backupDataHashRef.current;
@@ -740,6 +708,7 @@ export default function App() {
     manualAdjustment,
     manualSecondsAdj,
     callsToday,
+    rateWindows,
     myFriendCode,
     extractBackupMeta,
   ]);
@@ -819,11 +788,11 @@ export default function App() {
       const now = Date.now();
       const diffSec = Math.max(0, (now - activeCallStartMs) / 1000);
       setDurationSeconds(diffSec);
-      const { earnings } = computeSplitCallEarnings(
+      const { earnings } = computeCallEarningsWithWindows(
         activeCallStartMs,
         now,
         baseRate,
-        rateWindow,
+        rateWindows,
         todayISO
       );
       setCurrentSessionEarnings(earnings);
@@ -832,7 +801,7 @@ export default function App() {
     updateTick();
     const interval = setInterval(updateTick, 100);
     return () => clearInterval(interval);
-  }, [isCallActive, activeCallStartMs, activeCallType, getBaseRate, rateWindow, todayISO]);
+  }, [isCallActive, activeCallStartMs, activeCallType, getBaseRate, rateWindows, todayISO]);
 
   // Save a disk checkpoint every 2s during a live call so GPU crashes / F5 reloads never lose it
   useEffect(() => {
@@ -870,11 +839,11 @@ export default function App() {
         : rawSeconds;
       const billedEndMs = activeCallStartMs + billedSeconds * 1000;
       const baseRate = getBaseRate(activeCallType);
-      const { earnings, boostedSec, effectiveRate } = computeSplitCallEarnings(
+      const { earnings, boostedSec, effectiveRate, matchedWindow } = computeCallEarningsWithWindows(
         activeCallStartMs,
         billedEndMs,
         baseRate,
-        rateWindow,
+        rateWindows,
         todayISO
       );
 
@@ -887,6 +856,7 @@ export default function App() {
         roundedUp: shouldRoundUp,
         type: activeCallType,
         surge: boostedSec > 0,
+        surgeWindowId: matchedWindow?.id || null,
         source: activeCallSource,
         rate: Number(effectiveRate.toFixed(4)),
         earnings,
@@ -907,7 +877,7 @@ export default function App() {
       activeCallSource,
       settings.roundUpMinutes,
       getBaseRate,
-      rateWindow,
+      rateWindows,
       todayISO,
     ]
   );
@@ -1035,11 +1005,11 @@ export default function App() {
       : rawSeconds;
     const callType = recoveredCall.callType || 'OPI';
     const baseRate = getBaseRate(callType);
-    const { earnings, boostedSec, effectiveRate } = computeSplitCallEarnings(
+    const { earnings, boostedSec, effectiveRate, matchedWindow } = computeCallEarningsWithWindows(
       recoveredCall.startTimeMs,
       recoveredCall.startTimeMs + billedSeconds * 1000,
       baseRate,
-      rateWindow,
+      rateWindows,
       todayISO
     );
     const newCall = {
@@ -1051,6 +1021,7 @@ export default function App() {
       roundedUp: shouldRoundUp,
       type: callType,
       surge: boostedSec > 0,
+      surgeWindowId: matchedWindow?.id || null,
       source: 'RECOVERED',
       rate: Number(effectiveRate.toFixed(4)),
       earnings,
@@ -1065,17 +1036,48 @@ export default function App() {
     localStorage.removeItem('propio_active_call_checkpoint_v2');
   };
 
-  const handleAddMissedCall = ({ minutes, type = 'OPI', surge = false, startTimeHHMM = '' }) => {
+  const handleAddMissedCall = ({
+    minutes,
+    type = 'OPI',
+    surge = false,
+    surgeRate = null,
+    startTimeHHMM = '',
+  }) => {
     const mins = Math.max(1, Math.min(600, Math.round(Number(minutes) || 0)));
     const durationSec = mins * 60;
     const nowMs = Date.now();
     let startMs = nowMs - durationSec * 1000;
     if (startTimeHHMM && startTimeHHMM.includes(':')) {
-      const parsed = hhmmToTodayMs(startTimeHHMM, todayISO);
+      const parsed = hhmmToDateMs(startTimeHHMM, todayISO);
       if (parsed) startMs = parsed;
     }
     const baseRate = getBaseRate(type);
-    const appliedRate = surge ? Number(rateWindow?.rate || settings.surgeRate || baseRate) : baseRate;
+    const explicitSurge = Number(surgeRate);
+    let appliedRate = baseRate;
+    let isBoosted = Boolean(surge);
+    let matchedId = null;
+
+    if (isBoosted) {
+      appliedRate =
+        Number.isFinite(explicitSurge) && explicitSurge > 0
+          ? explicitSurge
+          : Number(activeRateWindowNow?.rate || settings.surgeRate || baseRate);
+    } else {
+      // Auto-check if the missed call's start time fell inside a saved surge window today
+      const autoCheck = computeCallEarningsWithWindows(
+        startMs,
+        startMs + durationSec * 1000,
+        baseRate,
+        rateWindows,
+        todayISO
+      );
+      if (autoCheck.boostedSec > 0) {
+        isBoosted = true;
+        appliedRate = autoCheck.effectiveRate;
+        matchedId = autoCheck.matchedWindow?.id || null;
+      }
+    }
+
     const earnings = mins * appliedRate;
     const newCall = {
       id: crypto.randomUUID(),
@@ -1085,7 +1087,8 @@ export default function App() {
       rawDurationSec: durationSec,
       roundedUp: false,
       type,
-      surge: Boolean(surge),
+      surge: isBoosted,
+      surgeWindowId: matchedId,
       source: 'MANUAL',
       rate: Number(appliedRate.toFixed(4)),
       earnings,
@@ -1093,23 +1096,61 @@ export default function App() {
     setCallsToday((prev) => [...prev, newCall].sort((a, b) => a.startTimeMs - b.startTimeMs));
   };
 
-  const handleDeleteLoggedCall = (id) => {
-    setCallsToday((prev) => prev.filter((c) => c.id !== id));
+  const handleDeleteLoggedCall = (id, dateISO = todayISO) => {
+    if (dateISO === todayISO) {
+      setCallsToday((prev) => prev.filter((c) => c.id !== id));
+      return;
+    }
+    const existing = Array.isArray(callHistoryByDate[dateISO]) ? callHistoryByDate[dateISO] : [];
+    const removed = existing.find((c) => c.id === id);
+    if (!removed) return;
+    const filtered = existing.filter((c) => c.id !== id);
+    setCallHistoryByDate((prev) => {
+      const next = { ...prev };
+      if (filtered.length > 0) next[dateISO] = filtered;
+      else delete next[dateISO];
+      localStorage.setItem('propio_call_history_v2', JSON.stringify(next));
+      return next;
+    });
+    setLocalDailyHistory((prevDaily) => {
+      const cur = prevDaily[dateISO];
+      if (!cur) return prevDaily;
+      const nextDaily = {
+        ...prevDaily,
+        [dateISO]: {
+          ...cur,
+          earnings: Math.max(0, Number(cur.earnings || 0) - Number(removed.earnings || 0)),
+          seconds: Math.max(0, Number(cur.seconds || 0) - Number(removed.durationSec || 0)),
+          callsCount: Math.max(0, Number(cur.callsCount || 0) - 1),
+        },
+      };
+      localStorage.setItem('propio_local_daily_v2', JSON.stringify(nextDaily));
+      return nextDaily;
+    });
   };
 
-  const handleEditLoggedCall = (id, { minutes, type, surge, startTimeHHMM }) => {
+  const handleEditLoggedCall = (
+    id,
+    { minutes, type, surge, surgeRate = null, startTimeHHMM, dateISO = todayISO }
+  ) => {
     const mins = Math.max(1, Math.min(600, Math.round(Number(minutes) || 0)));
     const durationSec = mins * 60;
     const baseRate = getBaseRate(type);
-    const appliedRate = surge ? Number(rateWindow?.rate || settings.surgeRate || baseRate) : baseRate;
+    const explicitSurge = Number(surgeRate);
+    const appliedRate = surge
+      ? Number.isFinite(explicitSurge) && explicitSurge > 0
+        ? explicitSurge
+        : Number(activeRateWindowNow?.rate || settings.surgeRate || baseRate)
+      : baseRate;
     const earnings = mins * appliedRate;
-    setCallsToday((prev) =>
-      prev
+
+    const patchList = (list) =>
+      list
         .map((c) => {
           if (c.id !== id) return c;
           let nextStartMs = c.startTimeMs;
           if (startTimeHHMM && startTimeHHMM.includes(':')) {
-            const parsed = hhmmToTodayMs(startTimeHHMM, todayISO);
+            const parsed = hhmmToDateMs(startTimeHHMM, dateISO);
             if (parsed) nextStartMs = parsed;
           }
           return {
@@ -1125,8 +1166,38 @@ export default function App() {
             earnings,
           };
         })
-        .sort((a, b) => a.startTimeMs - b.startTimeMs)
-    );
+        .sort((a, b) => a.startTimeMs - b.startTimeMs);
+
+    if (dateISO === todayISO) {
+      setCallsToday((prev) => patchList(prev));
+      return;
+    }
+
+    const existing = Array.isArray(callHistoryByDate[dateISO]) ? callHistoryByDate[dateISO] : [];
+    const oldCall = existing.find((c) => c.id === id);
+    if (!oldCall) return;
+    const updated = patchList(existing);
+    setCallHistoryByDate((prev) => {
+      const next = { ...prev, [dateISO]: updated };
+      localStorage.setItem('propio_call_history_v2', JSON.stringify(next));
+      return next;
+    });
+    const deltaEarn = earnings - Number(oldCall.earnings || 0);
+    const deltaSec = durationSec - Number(oldCall.durationSec || 0);
+    setLocalDailyHistory((prevDaily) => {
+      const cur = prevDaily[dateISO] || { earnings: 0, seconds: 0, callsCount: updated.length };
+      const nextDaily = {
+        ...prevDaily,
+        [dateISO]: {
+          ...cur,
+          earnings: Math.max(0, Number(cur.earnings || 0) + deltaEarn),
+          seconds: Math.max(0, Number(cur.seconds || 0) + deltaSec),
+          callsCount: updated.length,
+        },
+      };
+      localStorage.setItem('propio_local_daily_v2', JSON.stringify(nextDaily));
+      return nextDaily;
+    });
   };
 
   const currentModeKey = settings.payCycleMode === 'monthly' ? 'monthly' : 'biweekly';
@@ -1403,31 +1474,181 @@ export default function App() {
     setSimHoursPerDay(val);
   }, []);
 
-  const handleSetRateWindow = useCallback(
-    ({ startTime, endTime, rate, rule = 'start' }) => {
-      setRateWindow({
-        dateISO: todayISO,
-        startTime,
-        endTime,
-        rate: Math.max(0.01, Number(rate) || settings.surgeRate || settings.opiRate),
-        rule: rule === 'split' ? 'split' : 'start',
+  const applySurgeWindowRetroactively = useCallback(
+    (savedWin) => {
+      if (!savedWin || !savedWin.dateISO) return { changedCount: 0, deltaDollars: 0 };
+      const targetDate = savedWin.dateISO;
+      if (targetDate === todayISO) {
+        const res = applyWindowToCalls(callsToday, todayISO, savedWin, getBaseRate);
+        if (res.changedCount > 0) {
+          setCallsToday(res.updatedCalls);
+        }
+        return { changedCount: res.changedCount, deltaDollars: res.deltaDollars };
+      }
+
+      const dayCalls = Array.isArray(callHistoryByDate[targetDate])
+        ? callHistoryByDate[targetDate]
+        : [];
+      if (!dayCalls.length) return { changedCount: 0, deltaDollars: 0 };
+      const res = applyWindowToCalls(dayCalls, targetDate, savedWin, getBaseRate);
+      if (res.changedCount === 0) return { changedCount: 0, deltaDollars: 0 };
+
+      setCallHistoryByDate((prev) => {
+        const next = { ...prev, [targetDate]: res.updatedCalls };
+        localStorage.setItem('propio_call_history_v2', JSON.stringify(next));
+        return next;
       });
-      setClockMs(Date.now());
+      if (Math.abs(res.deltaDollars) > 0.0001) {
+        setLocalDailyHistory((prevDaily) => {
+          const cur = prevDaily[targetDate] || {
+            earnings:
+              res.updatedCalls.reduce((s, c) => s + Number(c.earnings || 0), 0) - res.deltaDollars,
+            seconds: res.updatedCalls.reduce((s, c) => s + Number(c.durationSec || 0), 0),
+            callsCount: res.updatedCalls.length,
+          };
+          const nextDaily = {
+            ...prevDaily,
+            [targetDate]: {
+              ...cur,
+              earnings: Math.max(0, Number(cur.earnings || 0) + res.deltaDollars),
+            },
+          };
+          localStorage.setItem('propio_local_daily_v2', JSON.stringify(nextDaily));
+          return nextDaily;
+        });
+      }
+      return { changedCount: res.changedCount, deltaDollars: res.deltaDollars };
     },
-    [todayISO, settings.surgeRate, settings.opiRate]
+    [todayISO, callsToday, callHistoryByDate, getBaseRate]
   );
 
-  const handleExtendRateWindow = useCallback((extraMins) => {
-    setRateWindow((prev) => {
-      if (!prev) return null;
-      return { ...prev, endTime: addMinutesToHHMM(prev.endTime, extraMins) };
-    });
+  const handleSaveRateWindow = useCallback(
+    ({
+      id = null,
+      dateISO = todayISO,
+      startTime,
+      endTime,
+      sourceZone = 'local',
+      sourceStartTime,
+      sourceEndTime,
+      rate,
+      rule = 'start',
+      applyToExistingCalls = true,
+    }) => {
+      const safeRate = Math.max(0.01, Number(rate) || settings.surgeRate || settings.opiRate);
+      const savedWin = {
+        id: id || crypto.randomUUID(),
+        dateISO: dateISO || todayISO,
+        startTime,
+        endTime,
+        sourceZone: sourceZone || 'local',
+        sourceStartTime: sourceStartTime || startTime,
+        sourceEndTime: sourceEndTime || endTime,
+        rate: safeRate,
+        rule: rule === 'split' ? 'split' : 'start',
+      };
+
+      setRateWindows((prev) => {
+        const exists = prev.some((w) => w.id === savedWin.id);
+        const updated = exists
+          ? prev.map((w) => (w.id === savedWin.id ? savedWin : w))
+          : [...prev, savedWin];
+        // Sort newest date first, earliest start time first within a date
+        return updated
+          .sort((a, b) =>
+            a.dateISO !== b.dateISO
+              ? b.dateISO.localeCompare(a.dateISO)
+              : a.startTime.localeCompare(b.startTime)
+          )
+          .slice(0, 60);
+      });
+
+      // Remember this surge rate as the default for quick edits / next slots
+      if (safeRate !== settings.surgeRate) {
+        setSettings((prev) => ({ ...prev, surgeRate: safeRate }));
+      }
+
+      if (applyToExistingCalls) {
+        applySurgeWindowRetroactively(savedWin);
+      }
+
+      setClockMs(Date.now());
+    },
+    [todayISO, settings.surgeRate, settings.opiRate, applySurgeWindowRetroactively]
+  );
+
+  const handleExtendRateWindow = useCallback((windowId, extraMins) => {
+    setRateWindows((prev) =>
+      prev.map((w) => {
+        if (w.id !== windowId) return w;
+        return {
+          ...w,
+          endTime: addMinutesToHHMM(w.endTime, extraMins),
+          sourceEndTime: addMinutesToHHMM(w.sourceEndTime || w.endTime, extraMins),
+        };
+      })
+    );
     setClockMs(Date.now());
   }, []);
 
-  const handleClearRateWindow = useCallback(() => {
-    setRateWindow(null);
-  }, []);
+  const handleDeleteRateWindow = useCallback(
+    (windowId, revertCalls = false) => {
+      const deletedWin = rateWindows.find((w) => w.id === windowId) || null;
+      const remaining = rateWindows.filter((w) => w.id !== windowId);
+      setRateWindows(remaining);
+
+      if (revertCalls && deletedWin) {
+        const targetDate = deletedWin.dateISO;
+        if (targetDate === todayISO) {
+          const res = revertCallsForDeletedWindow(
+            callsToday,
+            todayISO,
+            deletedWin,
+            remaining,
+            getBaseRate
+          );
+          if (res.changedCount > 0) setCallsToday(res.updatedCalls);
+        } else {
+          const dayCalls = Array.isArray(callHistoryByDate[targetDate])
+            ? callHistoryByDate[targetDate]
+            : [];
+          if (dayCalls.length) {
+            const res = revertCallsForDeletedWindow(
+              dayCalls,
+              targetDate,
+              deletedWin,
+              remaining,
+              getBaseRate
+            );
+            if (res.changedCount > 0) {
+              setCallHistoryByDate((prev) => {
+                const next = { ...prev, [targetDate]: res.updatedCalls };
+                localStorage.setItem('propio_call_history_v2', JSON.stringify(next));
+                return next;
+              });
+              if (Math.abs(res.deltaDollars) > 0.0001) {
+                setLocalDailyHistory((prevDaily) => {
+                  const cur = prevDaily[targetDate];
+                  if (!cur) return prevDaily;
+                  const nextDaily = {
+                    ...prevDaily,
+                    [targetDate]: {
+                      ...cur,
+                      earnings: Math.max(0, Number(cur.earnings || 0) + res.deltaDollars),
+                    },
+                  };
+                  localStorage.setItem('propio_local_daily_v2', JSON.stringify(nextDaily));
+                  return nextDaily;
+                });
+              }
+            }
+          }
+        }
+      }
+      setClockMs(Date.now());
+    },
+    [rateWindows, todayISO, callsToday, callHistoryByDate, getBaseRate]
+  );
 
   const handleSetCycleGoal = useCallback(
     (newGoalAmount) => {
@@ -1505,6 +1726,7 @@ export default function App() {
       manualSecondsAdj,
       activeDateISO: todayISO,
       callsToday,
+      rateWindows,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1644,6 +1866,21 @@ export default function App() {
     waitingSeconds >= 45 * 60 &&
     shiftNowMs >= idlePromptSnoozedUntilMs;
 
+  // Live call surge calculation (locked onto matching window even after that window ends!)
+  const activeCallSurgeCalc = useMemo(() => {
+    const base = getBaseRate(activeCallType);
+    if (!isCallActive || !activeCallStartMs) {
+      return { earnings: 0, boostedSec: 0, effectiveRate: base, matchedWindow: null };
+    }
+    return computeCallEarningsWithWindows(
+      activeCallStartMs,
+      Math.max(activeCallStartMs, clockMs || shiftNowMs),
+      base,
+      rateWindows,
+      todayISO
+    );
+  }, [isCallActive, activeCallStartMs, activeCallType, getBaseRate, clockMs, shiftNowMs, rateWindows, todayISO]);
+
   // Compute today's surge bonus separately (for portal reconciliation & Floating Buddy)
   const todaySurgeBonusDollars = useMemo(() => {
     let bonus = 0;
@@ -1654,20 +1891,13 @@ export default function App() {
         bonus += (Number(c.durationSec || 0) / 60) * diff;
       }
     });
-    if (isCallActive && activeCallStartMs && rateWindow && rateWindow.dateISO === todayISO) {
+    if (isCallActive && activeCallSurgeCalc.boostedSec > 0) {
       const base = getBaseRate(activeCallType);
-      const liveCalc = computeSplitCallEarnings(
-        activeCallStartMs,
-        Math.max(activeCallStartMs, clockMs || Date.now()),
-        base,
-        rateWindow,
-        todayISO
-      );
       const baseOnly = (durationSeconds / 60) * base;
-      bonus += Math.max(0, liveCalc.earnings - baseOnly);
+      bonus += Math.max(0, activeCallSurgeCalc.earnings - baseOnly);
     }
     return bonus;
-  }, [callsToday, getBaseRate, isCallActive, activeCallStartMs, rateWindow, todayISO, activeCallType, clockMs, durationSeconds]);
+  }, [callsToday, getBaseRate, isCallActive, activeCallSurgeCalc, activeCallType, durationSeconds]);
 
   // Single source of truth for Paycheck Goal & Pace Simulator (shared with Floating Buddy)
   const payPeriodSnap = useMemo(() => {
@@ -1725,19 +1955,9 @@ export default function App() {
   const activeTodayTargetHours =
     payPeriodSnap.activeSimHours || Math.max(1, Number(settings.shiftTargetHours || 8));
   const dailyGoalDollars = Number((activeTodayTargetHours * 60 * settings.opiRate).toFixed(2));
-  const isActiveCallBoosted = useMemo(() => {
-    if (!isCallActive || !activeCallStartMs || !rateWindow || rateWindow.dateISO !== todayISO) {
-      return false;
-    }
-    const { boostedSec } = computeSplitCallEarnings(
-      activeCallStartMs,
-      Math.max(activeCallStartMs, clockMs || Date.now()),
-      getBaseRate(activeCallType),
-      rateWindow,
-      todayISO
-    );
-    return boostedSec > 0;
-  }, [isCallActive, activeCallStartMs, rateWindow, todayISO, clockMs, getBaseRate, activeCallType]);
+  const isActiveCallBoosted = activeCallSurgeCalc.boostedSec > 0;
+  const activeCallEffectiveRate = activeCallSurgeCalc.effectiveRate;
+  const activeCallMatchedWindow = activeCallSurgeCalc.matchedWindow;
   const hasCustomProjection =
     activePlannedFutureDays !== null ||
     simHoursPerDay !== null ||
@@ -2148,11 +2368,14 @@ export default function App() {
         isCallActive={isCallActive}
         activeCallType={activeCallType}
         isActiveCallBoosted={isActiveCallBoosted}
-        rateWindow={rateWindow}
-        rateWindowStatus={rateWindowInfo.status}
-        onSetRateWindow={handleSetRateWindow}
+        activeCallEffectiveRate={activeCallEffectiveRate}
+        activeCallMatchedWindow={activeCallMatchedWindow}
+        rateWindows={rateWindows}
+        clockMs={clockMs}
+        onSaveRateWindow={handleSaveRateWindow}
+        onApplyRateWindow={applySurgeWindowRetroactively}
         onExtendRateWindow={handleExtendRateWindow}
-        onClearRateWindow={handleClearRateWindow}
+        onDeleteRateWindow={handleDeleteRateWindow}
         currentSessionEarnings={currentSessionEarnings}
         durationSeconds={durationSeconds}
         settings={settings}

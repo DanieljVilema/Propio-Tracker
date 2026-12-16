@@ -38,6 +38,16 @@ import {
 } from '../utils/payPeriodEngine';
 import { getStrings } from '../utils/i18n';
 import {
+  SURGE_ZONE_OPTIONS,
+  parseDecimalInput,
+  addMinutesToHHMM,
+  convertZoneHHMMToLocal,
+  formatHHMM12h,
+  getShortZoneTag,
+  getSingleWindowState,
+  previewWindowCallImpact,
+} from '../utils/rateWindowEngine';
+import {
   formatDurationHMS,
   formatDurationCompact,
   DEFAULT_CYCLE_ANCHOR_ISO,
@@ -54,45 +64,6 @@ function formatHoursMinutes(totalMins) {
   if (h === 0) return `${m}m`;
   if (m === 0) return `${h}h`;
   return `${h}h ${m}m`;
-}
-
-function convertZoneHHMMToLocal(hhmm, dateISO, sourceZone) {
-  if (!hhmm || !hhmm.includes(':') || sourceZone === 'local') return hhmm;
-  const iana =
-    sourceZone === 'CST'
-      ? 'America/Chicago'
-      : sourceZone === 'EST'
-        ? 'America/New_York'
-        : null;
-  if (!iana) return hhmm;
-  const [hStr, mStr] = hhmm.split(':');
-  const [y, mo, d] = dateISO.split('-').map((n) => parseInt(n, 10));
-  const h = parseInt(hStr, 10);
-  const m = parseInt(mStr, 10);
-  if ([y, mo, d, h, m].some(Number.isNaN)) return hhmm;
-  const guessUtc = Date.UTC(y, mo - 1, d, h, m, 0);
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: iana,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(new Date(guessUtc));
-  const getP = (type) => parseInt(parts.find((p) => p.type === type)?.value || '0', 10);
-  const zonedAsUtc = Date.UTC(
-    getP('year'),
-    getP('month') - 1,
-    getP('day'),
-    getP('hour') % 24,
-    getP('minute'),
-    0
-  );
-  const actualInstant = new Date(guessUtc + (guessUtc - zonedAsUtc));
-  return `${String(actualInstant.getHours()).padStart(2, '0')}:${String(
-    actualInstant.getMinutes()
-  ).padStart(2, '0')}`;
 }
 
 function getDefaultWindowTimes() {
@@ -223,11 +194,14 @@ export function PaycheckCommandView({
   isCallActive,
   activeCallType,
   isActiveCallBoosted = false,
-  rateWindow,
-  rateWindowStatus = 'none', // 'none' | 'scheduled' | 'active' | 'expired'
-  onSetRateWindow,
+  activeCallEffectiveRate = null,
+  activeCallMatchedWindow = null,
+  rateWindows = [],
+  clockMs = 0,
+  onSaveRateWindow,
+  onApplyRateWindow,
   onExtendRateWindow,
-  onClearRateWindow,
+  onDeleteRateWindow,
   currentSessionEarnings,
   durationSeconds,
   settings,
@@ -271,6 +245,9 @@ export function PaycheckCommandView({
   const [syncMinsDraft, setSyncMinsDraft] = useState('0');
 
   const [showRateWindowForm, setShowRateWindowForm] = useState(false);
+  const [editingWindowId, setEditingWindowId] = useState(null);
+  const [confirmDeleteWindowId, setConfirmDeleteWindowId] = useState(null);
+  const [winDateDraft, setWinDateDraft] = useState(todayISO);
   const [showShiftEditor, setShowShiftEditor] = useState(false);
   const [shiftEditHrs, setShiftEditHrs] = useState('0');
   const [shiftEditMins, setShiftEditMins] = useState('0');
@@ -279,7 +256,9 @@ export function PaycheckCommandView({
   const [winRateDraft, setWinRateDraft] = useState(String(settings.surgeRate || 0.14));
   const [winZoneDraft, setWinZoneDraft] = useState('local');
   const [winRuleDraft, setWinRuleDraft] = useState('start');
+  const [winApplyExisting, setWinApplyExisting] = useState(true);
   const [winError, setWinError] = useState('');
+  const [winFeedback, setWinFeedback] = useState('');
 
   const [editingMainGoal, setEditingMainGoal] = useState(false);
   const [mainGoalDraft, setMainGoalDraft] = useState('');
@@ -290,6 +269,9 @@ export function PaycheckCommandView({
   const [missedMinsDraft, setMissedMinsDraft] = useState('');
   const [missedTypeDraft, setMissedTypeDraft] = useState('OPI');
   const [missedSurgeDraft, setMissedSurgeDraft] = useState(false);
+  const [missedSurgeRateDraft, setMissedSurgeRateDraft] = useState(
+    String(settings.surgeRate || 0.14)
+  );
   const [missedTimeDraft, setMissedTimeDraft] = useState('');
   const [showScheduleEditor, setShowScheduleEditor] = useState(false);
   const [showPacePlanner, setShowPacePlanner] = useState(false);
@@ -298,6 +280,7 @@ export function PaycheckCommandView({
   const [editCallMins, setEditCallMins] = useState('');
   const [editCallType, setEditCallType] = useState('OPI');
   const [editCallSurge, setEditCallSurge] = useState(false);
+  const [editCallSurgeRate, setEditCallSurgeRate] = useState(String(settings.surgeRate || 0.14));
   const [editCallTime, setEditCallTime] = useState('');
   const [cycleStartDraft, setCycleStartDraft] = useState('');
   const [setupDismissed, setSetupDismissed] = useState(
@@ -314,9 +297,30 @@ export function PaycheckCommandView({
   };
 
   const cycleMode = settings.payCycleMode || 'biweekly';
-  const isRateWindowLive = rateWindowStatus === 'active';
+  const effectiveNowMs = clockMs || nowMs || 0;
+  const todayWindowsWithStatus = useMemo(
+    () =>
+      (Array.isArray(rateWindows) ? rateWindows : [])
+        .filter((w) => w && w.dateISO === todayISO)
+        .map((w) => ({
+          ...w,
+          status: getSingleWindowState(w, effectiveNowMs, todayISO).status,
+        }))
+        .sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [rateWindows, todayISO, effectiveNowMs]
+  );
+  const activeWindowsToday = todayWindowsWithStatus.filter((w) => w.status === 'active');
+  const scheduledWindowsToday = todayWindowsWithStatus.filter((w) => w.status === 'scheduled');
+  const isRateWindowLive = activeWindowsToday.length > 0;
+  const primaryLiveWindow = activeWindowsToday[0] || null;
+  const isCallLockedToEndedWindow = Boolean(
+    isCallActive &&
+      isActiveCallBoosted &&
+      activeCallMatchedWindow &&
+      getSingleWindowState(activeCallMatchedWindow, effectiveNowMs, todayISO).status === 'expired'
+  );
   const activeRate = isRateWindowLive
-    ? Number(rateWindow?.rate || settings.opiRate)
+    ? Number(primaryLiveWindow?.rate || settings.opiRate)
     : activeCallType === 'VRI'
       ? settings.vriRate
       : settings.opiRate;
@@ -473,8 +477,15 @@ export function PaycheckCommandView({
     settings.transferFeeFlat
   );
 
-  const liveEffectiveRate = isActiveCallBoosted
-    ? Number(rateWindow?.rate || activeRate)
+  const liveEffectiveRate = isCallActive
+    ? Number(
+        activeCallEffectiveRate ||
+          (isActiveCallBoosted
+            ? activeCallMatchedWindow?.rate || activeRate
+            : activeCallType === 'VRI'
+              ? settings.vriRate
+              : settings.opiRate)
+      )
     : activeCallType === 'VRI'
       ? settings.vriRate
       : settings.opiRate;
@@ -639,46 +650,158 @@ export function PaycheckCommandView({
     </form>
   );
 
-  const openRateWindowEditor = () => {
+  const resetSurgeDraftForNewSlot = (dateTarget = todayISO) => {
+    const def = getDefaultWindowTimes();
+    setEditingWindowId(null);
+    setConfirmDeleteWindowId(null);
+    setWinDateDraft(dateTarget || todayISO);
+    setWinStartDraft(def.start);
+    setWinEndDraft(def.end);
+    setWinRateDraft(String(settings.surgeRate || Number((settings.opiRate * 1.25).toFixed(3))));
+    setWinZoneDraft('local');
+    setWinRuleDraft('start');
+    setWinApplyExisting(true);
+    setWinError('');
+  };
+
+  const openRateWindowEditor = (windowToEdit = null) => {
     setSyncPanelLocation(null);
     setShowScheduleEditor(false);
     setShowShiftEditor(false);
+    setConfirmDeleteWindowId(null);
     setWinError('');
-    setWinZoneDraft('local');
-    if (rateWindow && (rateWindowStatus === 'active' || rateWindowStatus === 'scheduled')) {
-      setWinStartDraft(rateWindow.startTime);
-      setWinEndDraft(rateWindow.endTime);
-      setWinRateDraft(String(rateWindow.rate));
-      setWinRuleDraft(rateWindow.rule === 'split' ? 'split' : 'start');
-    } else {
-      const def = getDefaultWindowTimes();
-      setWinStartDraft(def.start);
-      setWinEndDraft(def.end);
-      setWinRateDraft(String(settings.surgeRate || Number((settings.opiRate * 1.25).toFixed(3))));
-      setWinRuleDraft('start');
+    setWinFeedback('');
+
+    if (windowToEdit && windowToEdit.id) {
+      setEditingWindowId(windowToEdit.id);
+      setWinDateDraft(windowToEdit.dateISO || todayISO);
+      setWinZoneDraft(windowToEdit.sourceZone || 'local');
+      setWinStartDraft(windowToEdit.sourceStartTime || windowToEdit.startTime);
+      setWinEndDraft(windowToEdit.sourceEndTime || windowToEdit.endTime);
+      setWinRateDraft(String(windowToEdit.rate));
+      setWinRuleDraft(windowToEdit.rule === 'split' ? 'split' : 'start');
+      setWinApplyExisting(true);
+      setShowRateWindowForm(true);
+      return;
     }
-    setShowRateWindowForm((v) => !v);
+
+    if (showRateWindowForm && !editingWindowId) {
+      setShowRateWindowForm(false);
+      return;
+    }
+
+    resetSurgeDraftForNewSlot(todayISO);
+    setShowRateWindowForm(true);
   };
 
-  const resolvedWinStart = convertZoneHHMMToLocal(winStartDraft, todayISO, winZoneDraft);
-  const resolvedWinEnd = convertZoneHHMMToLocal(winEndDraft, todayISO, winZoneDraft);
+  const activeDraftDate = winDateDraft || todayISO;
+  const resolvedWinStart = convertZoneHHMMToLocal(winStartDraft, activeDraftDate, winZoneDraft);
+  const resolvedWinEnd = convertZoneHHMMToLocal(winEndDraft, activeDraftDate, winZoneDraft);
+  const parsedWinRate = parseDecimalInput(winRateDraft);
+
+  const callsOnDraftDate = useMemo(() => {
+    if (activeDraftDate === todayISO) return callsToday;
+    return Array.isArray(callHistoryByDate?.[activeDraftDate])
+      ? callHistoryByDate[activeDraftDate]
+      : [];
+  }, [activeDraftDate, todayISO, callsToday, callHistoryByDate]);
+
+  const draftWindowImpact = useMemo(() => {
+    if (
+      !showRateWindowForm ||
+      !resolvedWinStart ||
+      !resolvedWinEnd ||
+      resolvedWinEnd <= resolvedWinStart ||
+      !Number.isFinite(parsedWinRate) ||
+      parsedWinRate <= 0
+    ) {
+      return { matchedCount: 0, deltaDollars: 0, projectedSurgeTotal: 0 };
+    }
+    const candidate = {
+      id: editingWindowId || '__preview__',
+      dateISO: activeDraftDate,
+      startTime: resolvedWinStart,
+      endTime: resolvedWinEnd,
+      rate: parsedWinRate,
+      rule: winRuleDraft,
+    };
+    const getBase = (callType) => (callType === 'VRI' ? settings.vriRate : settings.opiRate);
+    return previewWindowCallImpact(callsOnDraftDate, activeDraftDate, candidate, getBase);
+  }, [
+    showRateWindowForm,
+    resolvedWinStart,
+    resolvedWinEnd,
+    parsedWinRate,
+    editingWindowId,
+    activeDraftDate,
+    winRuleDraft,
+    callsOnDraftDate,
+    settings.vriRate,
+    settings.opiRate,
+  ]);
+
+  const windowsForDraftDate = useMemo(
+    () =>
+      (Array.isArray(rateWindows) ? rateWindows : [])
+        .filter((w) => w && w.dateISO === activeDraftDate)
+        .map((w) => ({
+          ...w,
+          status: getSingleWindowState(w, effectiveNowMs, todayISO).status,
+        }))
+        .sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [rateWindows, activeDraftDate, effectiveNowMs, todayISO]
+  );
+
+  const surgeRatePresets = useMemo(() => {
+    const base = Number(settings.opiRate || 0.11);
+    const candidates = [0.12, 0.13, 0.14, 0.15, 0.16].filter((r) => r > base + 0.001);
+    if (!candidates.length) {
+      return [
+        Number((base + 0.02).toFixed(2)),
+        Number((base + 0.03).toFixed(2)),
+        Number((base + 0.04).toFixed(2)),
+      ];
+    }
+    return candidates;
+  }, [settings.opiRate]);
 
   const saveRateWindow = (e) => {
     e.preventDefault();
-    const parsedRate = parseFloat(winRateDraft);
-    if (!resolvedWinStart || !resolvedWinEnd || isNaN(parsedRate) || parsedRate <= 0) return;
+    const rateVal = parseDecimalInput(winRateDraft);
+    if (!resolvedWinStart || !resolvedWinEnd || !Number.isFinite(rateVal) || rateVal <= 0) {
+      setWinError('Enter a valid rate (e.g. 0.13 or 0,13) and start/end time.');
+      return;
+    }
     if (resolvedWinEnd <= resolvedWinStart) {
-      setWinError('End time must be after start time (check AM / PM).');
+      setWinError('End time must be after start time (check AM / PM and timezone).');
       return;
     }
     setWinError('');
-    onSetRateWindow?.({
+    const matchedBeforeSave = draftWindowImpact.matchedCount;
+    const deltaBeforeSave = draftWindowImpact.deltaDollars;
+    onSaveRateWindow?.({
+      id: editingWindowId,
+      dateISO: activeDraftDate,
       startTime: resolvedWinStart,
       endTime: resolvedWinEnd,
-      rate: parsedRate,
+      sourceZone: winZoneDraft,
+      sourceStartTime: winStartDraft,
+      sourceEndTime: winEndDraft,
+      rate: rateVal,
       rule: winRuleDraft,
+      applyToExistingCalls: winApplyExisting,
     });
-    setShowRateWindowForm(false);
+    const feedbackMsg =
+      winApplyExisting && matchedBeforeSave > 0
+        ? `Saved slot @ $${rateVal.toFixed(2)}/m · updated ${matchedBeforeSave} call${matchedBeforeSave === 1 ? '' : 's'}${Math.abs(deltaBeforeSave) >= 0.005 ? ` (${deltaBeforeSave >= 0 ? '+' : ''}$${deltaBeforeSave.toFixed(2)})` : ''}.`
+        : `Saved slot ${formatHHMM12h(resolvedWinStart)}–${formatHHMM12h(resolvedWinEnd)} @ $${rateVal.toFixed(2)}/m.`;
+    setWinFeedback(feedbackMsg);
+    setEditingWindowId(null);
+    // Keep the manager open with a clean next slot ready so adding a 2nd window takes 1 click
+    if (winEndDraft && winEndDraft < '22:30') {
+      setWinStartDraft(winEndDraft);
+      setWinEndDraft(addMinutesToHHMM(winEndDraft, 60));
+    }
   };
 
   const openScheduleEditor = () => {
@@ -936,14 +1059,14 @@ export function PaycheckCommandView({
             ${settings.opiRate}/m · {t.editRate}
           </button>
 
-          {/* Surge Window Pill / Live Controls */}
-          {isRateWindowLive && rateWindow ? (
-            <div className="rate-window-live-pill font-mono">
+          {/* Multi-Slot Surge Window Pills (Live, Locked Call Carry-Over, Scheduled + Add Slot) */}
+          {activeWindowsToday.map((win) => (
+            <div key={win.id} className="rate-window-live-pill font-mono">
               <Zap size={11} />
               <button
                 type="button"
-                onClick={openRateWindowEditor}
-                title="Edit surge hours or billing rule"
+                onClick={() => openRateWindowEditor(win)}
+                title="Edit surge slot"
                 style={{
                   background: 'none',
                   border: 'none',
@@ -957,12 +1080,12 @@ export function PaycheckCommandView({
                   gap: '4px',
                 }}
               >
-                ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
+                ${Number(win.rate).toFixed(2)}/m ({formatHHMM12h(win.startTime)}–{formatHHMM12h(win.endTime)})
                 <Pencil size={10} style={{ opacity: 0.78 }} />
               </button>
               <button
                 type="button"
-                onClick={() => onExtendRateWindow?.(15)}
+                onClick={() => onExtendRateWindow?.(win.id, 15)}
                 className="rate-extend-btn"
                 title="Extend boosted rate by 15 minutes"
               >
@@ -970,7 +1093,7 @@ export function PaycheckCommandView({
               </button>
               <button
                 type="button"
-                onClick={() => onExtendRateWindow?.(30)}
+                onClick={() => onExtendRateWindow?.(win.id, 30)}
                 className="rate-extend-btn"
                 title="Extend boosted rate by 30 minutes"
               >
@@ -978,20 +1101,35 @@ export function PaycheckCommandView({
               </button>
               <button
                 type="button"
-                onClick={onClearRateWindow}
+                onClick={() => onDeleteRateWindow?.(win.id, false)}
                 className="rate-extend-btn"
-                title="End boosted rate window"
+                title="Remove surge slot (keeps already logged calls)"
               >
                 ×
               </button>
             </div>
-          ) : rateWindowStatus === 'scheduled' && rateWindow ? (
-            <div className="rate-window-sched-pill font-mono">
+          ))}
+
+          {isCallLockedToEndedWindow && activeCallMatchedWindow && (
+            <button
+              type="button"
+              onClick={() => openRateWindowEditor(activeCallMatchedWindow)}
+              className="rate-window-live-pill font-mono"
+              style={{ cursor: 'pointer', borderStyle: 'dashed' }}
+              title="Window ended, but your live call started inside it so 100% stays at surge rate until hang-up"
+            >
+              <Zap size={11} />
+              Call locked @ ${Number(activeCallMatchedWindow.rate).toFixed(2)}/m
+            </button>
+          )}
+
+          {scheduledWindowsToday.map((win) => (
+            <div key={win.id} className="rate-window-sched-pill font-mono">
               <Timer size={11} />
               <button
                 type="button"
-                onClick={openRateWindowEditor}
-                title="Edit scheduled surge hours"
+                onClick={() => openRateWindowEditor(win)}
+                title="Edit scheduled surge slot"
                 style={{
                   background: 'none',
                   border: 'none',
@@ -1005,29 +1143,37 @@ export function PaycheckCommandView({
                   gap: '4px',
                 }}
               >
-                ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
+                ${Number(win.rate).toFixed(2)}/m ({formatHHMM12h(win.startTime)}–{formatHHMM12h(win.endTime)})
                 <Pencil size={10} style={{ opacity: 0.78 }} />
               </button>
               <button
                 type="button"
-                onClick={onClearRateWindow}
+                onClick={() => onDeleteRateWindow?.(win.id, false)}
                 className="rate-extend-btn"
-                title="Remove scheduled rate window"
+                title="Remove scheduled slot"
               >
                 ×
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={openRateWindowEditor}
-              className={`ghost-action ${showRateWindowForm ? 'active' : ''}`}
-              style={{ fontSize: '0.73rem', padding: '0.32rem 0.6rem' }}
-              title="Schedule temporary surge / boosted rate hours"
-            >
-              <Zap size={12} color="#fbbf24" /> {t.surgeWindow}
-            </button>
-          )}
+          ))}
+
+          <button
+            type="button"
+            onClick={() => openRateWindowEditor(null)}
+            className={`ghost-action ${showRateWindowForm ? 'active' : ''}`}
+            style={{ fontSize: '0.73rem', padding: '0.32rem 0.6rem' }}
+            title="Manage multiple surge slots or apply surge retroactively to past calls"
+          >
+            {todayWindowsWithStatus.length > 0 ? (
+              <>
+                <Plus size={12} color="#fbbf24" /> Surge ({todayWindowsWithStatus.length})
+              </>
+            ) : (
+              <>
+                <Zap size={12} color="#fbbf24" /> {t.surgeWindow}
+              </>
+            )}
+          </button>
         </div>
 
         {/* Right: 1-Click Floating Mini-Timer Pop Out */}
@@ -1199,130 +1345,435 @@ export function PaycheckCommandView({
         </div>
       )}
 
-      {/* Inline Surge Window Editor Popover (appears cleanly below Utility Strip) */}
+      {/* Inline Multi-Slot Surge Windows Manager + Retroactive Apply */}
       {showRateWindowForm && (
-        <form onSubmit={saveRateWindow} className="rate-window-form" style={{ marginTop: 0 }}>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            <strong style={{ color: '#fbbf24' }}>Temporary Rate Window</strong> — auto-resets to ${settings.opiRate}/m after it ends:
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-            <label htmlFor="rate-win-start" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              From
-            </label>
-            <input
-              id="rate-win-start"
-              name="rateWindowStart"
-              type="time"
-              value={winStartDraft}
-              onChange={(e) => {
-                setWinStartDraft(e.target.value);
-                setWinError('');
-              }}
-              className="input font-mono"
-              style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
-              required
-            />
-            <label htmlFor="rate-win-end" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              To
-            </label>
-            <input
-              id="rate-win-end"
-              name="rateWindowEnd"
-              type="time"
-              value={winEndDraft}
-              onChange={(e) => {
-                setWinEndDraft(e.target.value);
-                setWinError('');
-              }}
-              className="input font-mono"
-              style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
-              required
-            />
-            <label htmlFor="rate-win-tz" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              TZ
-            </label>
-            <select
-              id="rate-win-tz"
-              value={winZoneDraft}
-              onChange={(e) => {
-                setWinZoneDraft(e.target.value);
-                setWinError('');
-              }}
-              className="input font-mono"
-              style={{ width: '88px', padding: '0.32rem 0.45rem', fontSize: '0.78rem' }}
-            >
-              <option value="local">Local</option>
-              <option value="CST">CST</option>
-              <option value="EST">EST</option>
-            </select>
-            <label htmlFor="rate-win-val" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              $/min
-            </label>
-            <input
-              id="rate-win-val"
-              name="rateWindowRate"
-              type="number"
-              step="any"
-              min="0.01"
-              value={winRateDraft}
-              onChange={(e) => setWinRateDraft(e.target.value)}
-              className="input font-mono"
-              style={{ width: '84px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
-              required
-            />
-            <button type="submit" className="btn btn-primary" style={{ padding: '0.38rem 0.8rem', fontSize: '0.78rem' }}>
-              <Check size={13} /> Activate
-            </button>
+        <div className="rate-window-form" style={{ marginTop: 0, gap: '0.7rem' }}>
+          <div className="flex-between" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <Zap size={14} color="#fbbf24" />
+              <strong style={{ fontSize: '0.84rem', color: '#fbbf24' }}>
+                Surge Windows (Multiple Slots &amp; Retroactive)
+              </strong>
+              <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                Base: ${settings.opiRate}/m
+              </span>
+            </div>
             <button
               type="button"
-              onClick={() => setShowRateWindowForm(false)}
+              onClick={() => {
+                setShowRateWindowForm(false);
+                setEditingWindowId(null);
+                setConfirmDeleteWindowId(null);
+              }}
               className="ghost-action"
-              style={{ padding: '0.32rem' }}
+              style={{ padding: '0.2rem' }}
+              aria-label="Close surge windows"
             >
               <X size={14} />
             </button>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.65rem',
-              flexWrap: 'wrap',
-              fontSize: '0.74rem',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-              <span>Billing rule:</span>
-              <button
-                type="button"
-                onClick={() => setWinRuleDraft('start')}
-                className={`preset-chip ${winRuleDraft === 'start' ? 'active' : ''}`}
+          {/* Saved slots for the selected date */}
+          {windowsForDraftDate.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              {windowsForDraftDate.map((win) => {
+                const isLive = win.status === 'active';
+                const isSched = win.status === 'scheduled';
+                const isEditingThis = editingWindowId === win.id;
+                const isConfirmDel = confirmDeleteWindowId === win.id;
+                const origTag =
+                  win.sourceZone && win.sourceZone !== 'local'
+                    ? `${win.sourceStartTime || win.startTime}–${win.sourceEndTime || win.endTime} ${getShortZoneTag(win.sourceZone)}`
+                    : null;
+
+                return (
+                  <div
+                    key={win.id}
+                    className="font-mono"
+                    style={{
+                      padding: '0.45rem 0.62rem',
+                      borderRadius: '8px',
+                      background: isEditingThis
+                        ? 'rgba(56, 189, 248, 0.1)'
+                        : isLive
+                          ? 'rgba(245, 158, 11, 0.12)'
+                          : 'rgba(15, 23, 42, 0.55)',
+                      border: `1px solid ${
+                        isEditingThis
+                          ? 'rgba(56, 189, 248, 0.45)'
+                          : isLive
+                            ? 'rgba(245, 158, 11, 0.4)'
+                            : 'var(--border-subtle)'
+                      }`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem',
+                      flexWrap: 'wrap',
+                      fontSize: '0.75rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: '0.64rem',
+                          fontWeight: 700,
+                          padding: '0.1rem 0.4rem',
+                          borderRadius: '999px',
+                          background: isLive
+                            ? 'rgba(245, 158, 11, 0.25)'
+                            : isSched
+                              ? 'rgba(56, 189, 248, 0.18)'
+                              : 'rgba(148, 163, 184, 0.14)',
+                          color: isLive ? '#fbbf24' : isSched ? '#38bdf8' : 'var(--text-muted)',
+                        }}
+                      >
+                        {isLive ? 'LIVE' : isSched ? 'UPCOMING' : 'ENDED'}
+                      </span>
+                      <strong style={{ color: '#fbbf24' }}>${Number(win.rate).toFixed(2)}/m</strong>
+                      <span style={{ color: 'var(--text-primary)' }}>
+                        {formatHHMM12h(win.startTime)}–{formatHHMM12h(win.endTime)}
+                      </span>
+                      {origTag && (
+                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                          ({origTag})
+                        </span>
+                      )}
+                      <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+                        · {win.rule === 'split' ? 'Split' : 'Full call'}
+                      </span>
+                    </div>
+
+                    {isConfirmDel ? (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.69rem', color: '#fde68a' }}>Revert calls?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteRateWindow?.(win.id, true);
+                            setConfirmDeleteWindowId(null);
+                            if (editingWindowId === win.id) setEditingWindowId(null);
+                          }}
+                          className="ghost-action"
+                          style={{ padding: '0.18rem 0.48rem', fontSize: '0.69rem', color: '#fca5a5', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                        >
+                          Revert &amp; Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteRateWindow?.(win.id, false);
+                            setConfirmDeleteWindowId(null);
+                            if (editingWindowId === win.id) setEditingWindowId(null);
+                          }}
+                          className="ghost-action"
+                          style={{ padding: '0.18rem 0.48rem', fontSize: '0.69rem' }}
+                        >
+                          Delete Only
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteWindowId(null)}
+                          className="ghost-action"
+                          style={{ padding: '0.18rem 0.35rem', fontSize: '0.69rem' }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.32rem' }}>
+                        {callsOnDraftDate.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onApplyRateWindow?.(win);
+                              setWinFeedback(
+                                res?.changedCount > 0
+                                  ? `Applied $${Number(win.rate).toFixed(2)}/m to ${res.changedCount} call${res.changedCount === 1 ? '' : 's'}.`
+                                  : 'No logged calls fell inside that time range.'
+                              );
+                            }}
+                            className="ghost-action"
+                            style={{ padding: '0.18rem 0.48rem', fontSize: '0.69rem', color: '#86efac', borderColor: 'rgba(74, 222, 128, 0.3)' }}
+                            title="Re-apply this surge slot to all matching calls on this date"
+                          >
+                            Apply
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openRateWindowEditor(win)}
+                          className="ghost-action"
+                          style={{ padding: '0.2rem 0.42rem', fontSize: '0.69rem' }}
+                          title="Edit this surge slot"
+                        >
+                          <Pencil size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteWindowId(win.id)}
+                          className="ghost-action"
+                          style={{ padding: '0.2rem 0.42rem', fontSize: '0.69rem', color: '#fca5a5' }}
+                          title="Delete this surge slot"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Add / Edit Surge Slot Form */}
+          <form onSubmit={saveRateWindow} style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <label htmlFor="rate-win-date" style={{ fontSize: '0.73rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Calendar size={12} /> Date
+              </label>
+              <input
+                id="rate-win-date"
+                type="date"
+                value={activeDraftDate}
+                onChange={(e) => {
+                  setWinDateDraft(e.target.value || todayISO);
+                  setEditingWindowId(null);
+                  setWinError('');
+                  setWinFeedback('');
+                }}
+                className="input font-mono"
+                style={{ width: '138px', padding: '0.3rem 0.45rem', fontSize: '0.79rem' }}
+                required
+              />
+              {activeDraftDate !== todayISO && (
+                <button
+                  type="button"
+                  onClick={() => setWinDateDraft(todayISO)}
+                  className="preset-chip"
+                  style={{ padding: '0.22rem 0.5rem', fontSize: '0.7rem' }}
+                >
+                  Today
+                </button>
+              )}
+
+              <label htmlFor="rate-win-start" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                From
+              </label>
+              <input
+                id="rate-win-start"
+                name="rateWindowStart"
+                type="time"
+                value={winStartDraft}
+                onChange={(e) => {
+                  setWinStartDraft(e.target.value);
+                  setWinError('');
+                  setWinFeedback('');
+                }}
+                className="input font-mono"
+                style={{ width: '116px', padding: '0.3rem 0.45rem', fontSize: '0.81rem' }}
+                required
+              />
+              <label htmlFor="rate-win-end" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                To
+              </label>
+              <input
+                id="rate-win-end"
+                name="rateWindowEnd"
+                type="time"
+                value={winEndDraft}
+                onChange={(e) => {
+                  setWinEndDraft(e.target.value);
+                  setWinError('');
+                  setWinFeedback('');
+                }}
+                className="input font-mono"
+                style={{ width: '116px', padding: '0.3rem 0.45rem', fontSize: '0.81rem' }}
+                required
+              />
+              <label htmlFor="rate-win-tz" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                TZ
+              </label>
+              <select
+                id="rate-win-tz"
+                value={winZoneDraft}
+                onChange={(e) => {
+                  setWinZoneDraft(e.target.value);
+                  setWinError('');
+                  setWinFeedback('');
+                }}
+                className="input font-mono"
+                style={{ width: '118px', padding: '0.3rem 0.45rem', fontSize: '0.77rem' }}
               >
-                Start-time (Full call)
-              </button>
-              <button
-                type="button"
-                onClick={() => setWinRuleDraft('split')}
-                className={`preset-chip ${winRuleDraft === 'split' ? 'active' : ''}`}
-              >
-                Split overlap
-              </button>
+                {SURGE_ZONE_OPTIONS.map((z) => (
+                  <option key={z.value} value={z.value}>
+                    {z.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {winZoneDraft !== 'local' && resolvedWinStart && resolvedWinEnd && (
-              <span className="font-mono" style={{ color: '#38bdf8' }}>
-                Local time: {resolvedWinStart}–{resolvedWinEnd}
-              </span>
+            {/* Always-clear Local AM/PM Preview */}
+            {resolvedWinStart && resolvedWinEnd && (
+              <div className="font-mono" style={{ fontSize: '0.74rem', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span>
+                  → Your local time: <strong>{formatHHMM12h(resolvedWinStart)} – {formatHHMM12h(resolvedWinEnd)}</strong>
+                </span>
+                {winZoneDraft !== 'local' && (
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>
+                    (from {formatHHMM12h(winStartDraft)}–{formatHHMM12h(winEndDraft)} {getShortZoneTag(winZoneDraft)})
+                  </span>
+                )}
+              </div>
             )}
-          </div>
 
+            {/* Row 2: Rate input (supports 0.13 & 0,13) + 1-click Rate Presets + Rule */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <label htmlFor="rate-win-val" style={{ fontSize: '0.73rem', color: '#fbbf24', fontWeight: 700 }}>
+                Surge $/min
+              </label>
+              <input
+                id="rate-win-val"
+                name="rateWindowRate"
+                type="text"
+                inputMode="decimal"
+                placeholder="0.13"
+                value={winRateDraft}
+                onChange={(e) => {
+                  setWinRateDraft(e.target.value);
+                  setWinError('');
+                  setWinFeedback('');
+                }}
+                className="input font-mono"
+                style={{ width: '78px', padding: '0.3rem 0.48rem', fontSize: '0.82rem', borderColor: 'rgba(251, 191, 36, 0.45)' }}
+                required
+              />
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', flexWrap: 'wrap' }}>
+                {surgeRatePresets.map((preset) => {
+                  const isActivePreset =
+                    Number.isFinite(parsedWinRate) && Math.abs(parsedWinRate - preset) < 0.0005;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setWinRateDraft(preset.toFixed(2));
+                        setWinError('');
+                      }}
+                      className={`preset-chip font-mono ${isActivePreset ? 'active' : ''}`}
+                      style={{
+                        padding: '0.22rem 0.48rem',
+                        fontSize: '0.72rem',
+                        color: isActivePreset ? '#fbbf24' : undefined,
+                        borderColor: isActivePreset ? 'rgba(251, 191, 36, 0.55)' : undefined,
+                      }}
+                    >
+                      ${preset.toFixed(2)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginLeft: 'auto', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Rule:</span>
+                <button
+                  type="button"
+                  onClick={() => setWinRuleDraft('start')}
+                  className={`preset-chip ${winRuleDraft === 'start' ? 'active' : ''}`}
+                  title="If a call starts inside this window, 100% of it stays at surge rate even after the window ends"
+                >
+                  Start-time (Full call)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWinRuleDraft('split')}
+                  className={`preset-chip ${winRuleDraft === 'split' ? 'active' : ''}`}
+                  title="Only minutes overlapping the window earn surge rate"
+                >
+                  Split overlap
+                </button>
+              </div>
+            </div>
+
+            {/* Row 3: Retroactive Call Match Preview + Save Button */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.6rem',
+                flexWrap: 'wrap',
+                paddingTop: '0.45rem',
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  fontSize: '0.75rem',
+                  color: draftWindowImpact.matchedCount > 0 ? '#86efac' : 'var(--text-muted)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={winApplyExisting}
+                  onChange={(e) => setWinApplyExisting(e.target.checked)}
+                />
+                {draftWindowImpact.matchedCount > 0 ? (
+                  <span>
+                    Update <strong>{draftWindowImpact.matchedCount}</strong> logged call
+                    {draftWindowImpact.matchedCount === 1 ? '' : 's'} in this range
+                    {Math.abs(draftWindowImpact.deltaDollars) >= 0.005
+                      ? ` (${draftWindowImpact.deltaDollars >= 0 ? '+' : ''}$${draftWindowImpact.deltaDollars.toFixed(2)})`
+                      : ' (already at this rate)'}
+                  </span>
+                ) : (
+                  <span>
+                    Auto-apply to existing calls in this range ({callsOnDraftDate.length} logged on {activeDraftDate === todayISO ? 'today' : activeDraftDate})
+                  </span>
+                )}
+              </label>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                {editingWindowId && (
+                  <button
+                    type="button"
+                    onClick={() => resetSurgeDraftForNewSlot(activeDraftDate)}
+                    className="ghost-action"
+                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
+                  >
+                    + New Slot
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ padding: '0.38rem 0.85rem', fontSize: '0.77rem' }}
+                >
+                  <Check size={13} />
+                  {editingWindowId
+                    ? winApplyExisting && draftWindowImpact.matchedCount > 0
+                      ? `Save & Update ${draftWindowImpact.matchedCount}`
+                      : 'Update Slot'
+                    : winApplyExisting && draftWindowImpact.matchedCount > 0
+                      ? `Add Slot & Update ${draftWindowImpact.matchedCount}`
+                      : 'Add Surge Slot'}
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {winFeedback && (
+            <div style={{ fontSize: '0.74rem', color: '#86efac', fontWeight: 600 }}>{winFeedback}</div>
+          )}
           {winError && (
             <div style={{ fontSize: '0.75rem', color: '#f87171', fontWeight: 600 }}>{winError}</div>
           )}
-        </form>
+        </div>
       )}
 
       {/* =====================================================================
@@ -2396,6 +2847,7 @@ export function PaycheckCommandView({
                     minutes: mins,
                     type: missedTypeDraft,
                     surge: missedSurgeDraft,
+                    surgeRate: missedSurgeDraft ? parseDecimalInput(missedSurgeRateDraft) : null,
                     startTimeHHMM: missedTimeDraft,
                   });
                   setMissedMinsDraft('');
@@ -2456,7 +2908,13 @@ export function PaycheckCommandView({
                   ))}
                   <button
                     type="button"
-                    onClick={() => setMissedSurgeDraft((s) => !s)}
+                    onClick={() => {
+                      const next = !missedSurgeDraft;
+                      setMissedSurgeDraft(next);
+                      if (next && !parseDecimalInput(missedSurgeRateDraft)) {
+                        setMissedSurgeRateDraft(String(settings.surgeRate || 0.14));
+                      }
+                    }}
                     className={`preset-chip ${missedSurgeDraft ? 'active' : ''}`}
                     style={{
                       padding: '0.28rem 0.55rem',
@@ -2467,6 +2925,23 @@ export function PaycheckCommandView({
                   >
                     ⚡ Surge
                   </button>
+                  {missedSurgeDraft && (
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={missedSurgeRateDraft}
+                      onChange={(e) => setMissedSurgeRateDraft(e.target.value)}
+                      placeholder="0.13"
+                      className="input font-mono"
+                      style={{
+                        width: '68px',
+                        padding: '0.26rem 0.42rem',
+                        fontSize: '0.76rem',
+                        borderColor: 'rgba(251, 191, 36, 0.45)',
+                      }}
+                      aria-label="Surge rate per minute"
+                    />
+                  )}
                 </div>
 
                 <button
@@ -2549,6 +3024,11 @@ export function PaycheckCommandView({
                   setEditCallMins(String(Math.max(1, Math.round((c.durationSec || 60) / 60))));
                   setEditCallType(c.type || 'OPI');
                   setEditCallSurge(Boolean(c.surge));
+                  const defaultSurgeR =
+                    c.surge && Number(c.rate) > 0
+                      ? Number(c.rate)
+                      : Number(primaryLiveWindow?.rate || settings.surgeRate || 0.14);
+                  setEditCallSurgeRate(String(defaultSurgeR));
                   setEditCallTime(hhmm);
                 };
 
@@ -2565,7 +3045,7 @@ export function PaycheckCommandView({
                         minute: '2-digit',
                       });
                       const waitSec = waitGapById[c.id] || 0;
-                      const isEditingRow = editingCallId === c.id && activeLogDateISO === todayISO;
+                      const isEditingRow = editingCallId === c.id;
 
                       if (isEditingRow) {
                         return (
@@ -2577,7 +3057,9 @@ export function PaycheckCommandView({
                                 minutes: parseInt(editCallMins, 10) || 1,
                                 type: editCallType,
                                 surge: editCallSurge,
+                                surgeRate: editCallSurge ? parseDecimalInput(editCallSurgeRate) : null,
                                 startTimeHHMM: editCallTime,
+                                dateISO: activeLogDateISO,
                               });
                               setEditingCallId(null);
                             }}
@@ -2631,10 +3113,32 @@ export function PaycheckCommandView({
                                 padding: '0.22rem 0.48rem',
                                 fontSize: '0.7rem',
                                 color: editCallSurge ? '#fbbf24' : undefined,
+                                borderColor: editCallSurge ? 'rgba(251, 191, 36, 0.5)' : undefined,
                               }}
                             >
-                              ⚡
+                              ⚡ Surge
                             </button>
+                            {editCallSurge && (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.22rem' }}>
+                                <span style={{ fontSize: '0.7rem', color: '#fbbf24' }}>$</span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={editCallSurgeRate}
+                                  onChange={(e) => setEditCallSurgeRate(e.target.value)}
+                                  placeholder="0.13"
+                                  className="input font-mono"
+                                  style={{
+                                    width: '62px',
+                                    padding: '0.22rem 0.36rem',
+                                    fontSize: '0.75rem',
+                                    borderColor: 'rgba(251, 191, 36, 0.45)',
+                                  }}
+                                  aria-label="Edit call surge rate"
+                                />
+                                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>/m</span>
+                              </div>
+                            )}
                             <div style={{ display: 'inline-flex', gap: '0.3rem', marginLeft: 'auto' }}>
                               <button
                                 type="submit"
@@ -2686,7 +3190,8 @@ export function PaycheckCommandView({
                                 color: c.surge ? '#fbbf24' : c.type === 'VRI' ? '#a78bfa' : 'var(--text-muted)',
                               }}
                             >
-                              {c.type}{c.surge ? '⚡' : ''}
+                              {c.type}
+                              {c.surge ? ` ⚡ $${Number(c.rate || settings.surgeRate).toFixed(2)}/m` : ''}
                             </span>
                             {waitSec > 0 && (
                               <span
@@ -2708,22 +3213,22 @@ export function PaycheckCommandView({
                             <span style={{ color: '#4ade80', fontWeight: 600 }}>
                               +${c.earnings.toFixed(2)}
                             </span>
-                            {activeLogDateISO === todayISO && onEditLoggedCall && (
+                            {onEditLoggedCall && (
                               <button
                                 type="button"
                                 onClick={() => openEditRow(c)}
                                 className="goal-delete-btn"
                                 style={{ opacity: 0.55 }}
                                 aria-label="Edit call"
-                                title="Edit call"
+                                title="Edit call duration, time, type, or surge rate"
                               >
                                 <Pencil size={12} />
                               </button>
                             )}
-                            {activeLogDateISO === todayISO && (
+                            {onDeleteLoggedCall && (
                               <button
                                 type="button"
-                                onClick={() => onDeleteLoggedCall(c.id)}
+                                onClick={() => onDeleteLoggedCall(c.id, activeLogDateISO)}
                                 className="goal-delete-btn"
                                 style={{ opacity: 0.55 }}
                                 aria-label="Delete call"
