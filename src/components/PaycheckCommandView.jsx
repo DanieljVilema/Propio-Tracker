@@ -213,6 +213,9 @@ export function PaycheckCommandView({
   waitingSeconds = 0,
   nowMs = 0,
   onToggleShiftOnline,
+  onAdjustShiftSeconds,
+  onSetExactShiftSeconds,
+  onResetShiftOnly,
   localDailyHistory,
   payPeriodSnap,
   callsToday,
@@ -268,6 +271,9 @@ export function PaycheckCommandView({
   const [syncMinsDraft, setSyncMinsDraft] = useState('0');
 
   const [showRateWindowForm, setShowRateWindowForm] = useState(false);
+  const [showShiftEditor, setShowShiftEditor] = useState(false);
+  const [shiftEditHrs, setShiftEditHrs] = useState('0');
+  const [shiftEditMins, setShiftEditMins] = useState('0');
   const [winStartDraft, setWinStartDraft] = useState('09:30');
   const [winEndDraft, setWinEndDraft] = useState('10:30');
   const [winRateDraft, setWinRateDraft] = useState(String(settings.surgeRate || 0.14));
@@ -636,6 +642,7 @@ export function PaycheckCommandView({
   const openRateWindowEditor = () => {
     setSyncPanelLocation(null);
     setShowScheduleEditor(false);
+    setShowShiftEditor(false);
     setWinError('');
     setWinZoneDraft('local');
     if (rateWindow && (rateWindowStatus === 'active' || rateWindowStatus === 'scheduled')) {
@@ -677,6 +684,7 @@ export function PaycheckCommandView({
   const openScheduleEditor = () => {
     setSyncPanelLocation(null);
     setShowRateWindowForm(false);
+    setShowShiftEditor(false);
     setCycleStartDraft(snap.current14dStartISO || settings.cycleAnchorISO || DEFAULT_CYCLE_ANCHOR_ISO);
     setShowScheduleEditor((v) => !v);
   };
@@ -865,12 +873,22 @@ export function PaycheckCommandView({
             </span>
           </button>
 
-          {/* Online Shift Timer Pill */}
+          {/* Online Shift Timer Pill (1-click Start when 0; opens Shift Editor Popover once started) */}
           {onToggleShiftOnline && (
             <button
               type="button"
-              onClick={onToggleShiftOnline}
-              className="ghost-action font-mono"
+              onClick={() => {
+                if (!isShiftOnline && onlineShiftSeconds < 1) {
+                  onToggleShiftOnline();
+                } else {
+                  setShowRateWindowForm(false);
+                  const totalM = Math.round(onlineShiftSeconds / 60);
+                  setShiftEditHrs(String(Math.floor(totalM / 60)));
+                  setShiftEditMins(String(totalM % 60));
+                  setShowShiftEditor((v) => !v);
+                }
+              }}
+              className={`ghost-action font-mono ${showShiftEditor ? 'active' : ''}`}
               style={{
                 fontSize: '0.73rem',
                 padding: '0.32rem 0.62rem',
@@ -885,19 +903,19 @@ export function PaycheckCommandView({
                     ? '#fde68a'
                     : 'var(--text-secondary)',
               }}
-              title="Tracks total connected desk time (auto-starts on your first call; pause on breaks)"
+              title="Click to start, pause, edit, trim, or reset your online shift timer"
             >
               {isShiftOnline ? (
                 <>
                   <span className="status-dot green" />
                   {t.onlineShift} {formatDurationCompact(onlineShiftSeconds)}
-                  <Pause size={11} style={{ opacity: 0.8 }} />
+                  <ChevronDown size={11} style={{ opacity: 0.75 }} />
                 </>
               ) : onlineShiftSeconds > 0 ? (
                 <>
                   <span className="status-dot amber" />
-                  {formatDurationCompact(onlineShiftSeconds)} · {t.resumeShift}
-                  <Play size={11} />
+                  {formatDurationCompact(onlineShiftSeconds)} · {t.shiftPaused}
+                  <ChevronDown size={11} style={{ opacity: 0.75 }} />
                 </>
               ) : (
                 <>
@@ -1030,6 +1048,156 @@ export function PaycheckCommandView({
           </button>
         </div>
       </div>
+
+      {/* Inline Online Shift Editor Popover (Pause/Resume, Quick Trim, Exact Time, Reset Shift Only) */}
+      {showShiftEditor && (
+        <div className="sync-portal-box" style={{ marginTop: 0 }}>
+          <div className="flex-between" style={{ marginBottom: '0.65rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Clock size={14} color={isShiftOnline ? '#4ade80' : '#fbbf24'} />
+              <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                {t.shiftEditorTitle}
+              </span>
+              <span className="font-mono" style={{ fontSize: '0.75rem', color: isShiftOnline ? '#4ade80' : '#fbbf24' }}>
+                ({formatDurationCompact(onlineShiftSeconds)})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowShiftEditor(false)}
+              className="ghost-action"
+              style={{ padding: '0.2rem' }}
+              aria-label="Close shift editor"
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          {/* Row 1: Pause/Resume + Quick Subtract Chips if you forgot to pause */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+            <button
+              type="button"
+              onClick={() => onToggleShiftOnline?.()}
+              className="btn btn-primary"
+              style={{
+                padding: '0.38rem 0.8rem',
+                fontSize: '0.77rem',
+                background: isShiftOnline ? '#f59e0b' : '#22c55e',
+                color: '#0b0e14',
+              }}
+            >
+              {isShiftOnline ? <Pause size={13} /> : <Play size={13} />}
+              {isShiftOnline ? t.pauseShift : t.resumeShift}
+            </button>
+
+            {onAdjustShiftSeconds && (
+              <>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginLeft: '0.25rem' }}>
+                  {t.forgotToPause}
+                </span>
+                {[
+                  { label: '-15m', sec: -15 * 60 },
+                  { label: '-30m', sec: -30 * 60 },
+                  { label: '-1h', sec: -60 * 60 },
+                ].map((adj) => (
+                  <button
+                    key={adj.label}
+                    type="button"
+                    onClick={() => {
+                      onAdjustShiftSeconds(adj.sec);
+                      const rawNext = Math.max(0, onlineShiftSeconds + adj.sec);
+                      const effectiveNext = rawNext > 0 ? Math.max(totalSecondsToday, rawNext) : 0;
+                      const nextM = Math.round(effectiveNext / 60);
+                      setShiftEditHrs(String(Math.floor(nextM / 60)));
+                      setShiftEditMins(String(nextM % 60));
+                    }}
+                    className="preset-chip font-mono"
+                    style={{ padding: '0.28rem 0.58rem', fontSize: '0.73rem' }}
+                  >
+                    {adj.label}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+
+          {/* Row 2: Exact H/M override + Reset Shift Only */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const h = Math.max(0, parseInt(shiftEditHrs, 10) || 0);
+              const m = Math.max(0, Math.min(59, parseInt(shiftEditMins, 10) || 0));
+              onSetExactShiftSeconds?.(h * 3600 + m * 60);
+              setShowShiftEditor(false);
+            }}
+            style={{
+              paddingTop: '0.68rem',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.6rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{t.setExactShift}</span>
+              <input
+                type="number"
+                min="0"
+                max="24"
+                value={shiftEditHrs}
+                onChange={(e) => setShiftEditHrs(e.target.value)}
+                className="input font-mono"
+                style={{ width: '56px', padding: '0.28rem 0.42rem', fontSize: '0.8rem' }}
+                aria-label="Shift hours"
+              />
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>h</span>
+              <input
+                type="number"
+                min="0"
+                max="59"
+                value={shiftEditMins}
+                onChange={(e) => setShiftEditMins(e.target.value)}
+                className="input font-mono"
+                style={{ width: '56px', padding: '0.28rem 0.42rem', fontSize: '0.8rem' }}
+                aria-label="Shift minutes"
+              />
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>m</span>
+              <button
+                type="submit"
+                className="ghost-action"
+                style={{ padding: '0.3rem 0.65rem', fontSize: '0.74rem', color: '#4ade80', borderColor: 'rgba(74, 222, 128, 0.38)' }}
+              >
+                <Check size={12} /> {t.save}
+              </button>
+            </div>
+
+            {onResetShiftOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  onResetShiftOnly();
+                  setShowShiftEditor(false);
+                }}
+                className="ghost-action"
+                style={{
+                  fontSize: '0.73rem',
+                  padding: '0.3rem 0.62rem',
+                  color: '#fca5a5',
+                  borderColor: 'rgba(239, 68, 68, 0.35)',
+                }}
+                title={t.resetShiftHint}
+              >
+                <RotateCcw size={12} /> {t.resetShiftOnly}
+              </button>
+            )}
+          </form>
+          <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)', marginTop: '0.45rem' }}>
+            {t.resetShiftHint}
+          </div>
+        </div>
+      )}
 
       {/* Inline Surge Window Editor Popover (appears cleanly below Utility Strip) */}
       {showRateWindowForm && (

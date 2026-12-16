@@ -213,6 +213,10 @@ export default function App() {
     return { dateISO: getTodayISO(), accumulatedSec: 0, isOnline: false, segmentStartMs: null };
   });
   const [shiftNowMs, setShiftNowMs] = useState(() => Date.now());
+  const [idlePromptSnoozedUntilMs, setIdlePromptSnoozedUntilMs] = useState(0);
+  const [autoPauseNotice, setAutoPauseNotice] = useState(null);
+  const hadPortalTabDuringShiftRef = useRef(false);
+  const portalClosedSinceRef = useRef(null);
 
   useEffect(() => {
     localStorage.setItem('propio_shift_online_v2', JSON.stringify(shiftState));
@@ -243,6 +247,7 @@ export default function App() {
   const handleToggleShiftOnline = useCallback(() => {
     const now = Date.now();
     setShiftNowMs(now);
+    setAutoPauseNotice(null);
     setShiftState((prev) => {
       const sameDay = prev.dateISO === todayISO;
       const baseAcc = sameDay ? prev.accumulatedSec : 0;
@@ -263,6 +268,64 @@ export default function App() {
         isOnline: true,
         segmentStartMs: now,
       };
+    });
+  }, [todayISO]);
+
+  const handleAdjustShiftSeconds = useCallback(
+    (deltaSec) => {
+      const now = Date.now();
+      setShiftNowMs(now);
+      setShiftState((prev) => {
+        const sameDay = prev.dateISO === todayISO;
+        const baseAcc = sameDay ? prev.accumulatedSec : 0;
+        const liveDelta =
+          sameDay && prev.isOnline && prev.segmentStartMs
+            ? Math.max(0, (now - prev.segmentStartMs) / 1000)
+            : 0;
+        const currentTotal = baseAcc + liveDelta;
+        const nextTotal = Math.max(0, Math.round(currentTotal + deltaSec));
+        const keepRunning = nextTotal > 0 && sameDay && prev.isOnline;
+        return {
+          dateISO: todayISO,
+          accumulatedSec: nextTotal,
+          isOnline: keepRunning,
+          segmentStartMs: keepRunning ? now : null,
+        };
+      });
+    },
+    [todayISO]
+  );
+
+  const handleSetExactShiftSeconds = useCallback(
+    (exactSec) => {
+      const now = Date.now();
+      const safeSec = Math.max(0, Math.min(24 * 3600, Math.round(Number(exactSec) || 0)));
+      setShiftNowMs(now);
+      setAutoPauseNotice(null);
+      setShiftState((prev) => {
+        const sameDay = prev.dateISO === todayISO;
+        const keepRunning = safeSec > 0 && sameDay && prev.isOnline;
+        return {
+          dateISO: todayISO,
+          accumulatedSec: safeSec,
+          isOnline: keepRunning,
+          segmentStartMs: keepRunning ? now : null,
+        };
+      });
+    },
+    [todayISO]
+  );
+
+  const handleResetShiftOnly = useCallback(() => {
+    hadPortalTabDuringShiftRef.current = false;
+    portalClosedSinceRef.current = null;
+    setAutoPauseNotice(null);
+    setIdlePromptSnoozedUntilMs(0);
+    setShiftState({
+      dateISO: todayISO,
+      accumulatedSec: 0,
+      isOnline: false,
+      segmentStartMs: null,
     });
   }, [todayISO]);
 
@@ -1511,6 +1574,76 @@ export default function App() {
     return Math.max(0, Math.floor((shiftNowMs - anchor) / 1000));
   }, [shiftState.isOnline, shiftState.dateISO, shiftState.segmentStartMs, isCallActive, lastCallEndMsToday, shiftNowMs, todayISO]);
 
+  // Trim forgotten idle waiting time and pause shift cleanly
+  const handleTrimIdleAndPause = useCallback(
+    (trimSec = waitingSeconds) => {
+      const now = Date.now();
+      setShiftNowMs(now);
+      setIdlePromptSnoozedUntilMs(0);
+      setShiftState((prev) => {
+        const sameDay = prev.dateISO === todayISO;
+        const baseAcc = sameDay ? prev.accumulatedSec : 0;
+        const liveDelta =
+          sameDay && prev.isOnline && prev.segmentStartMs
+            ? Math.max(0, (now - prev.segmentStartMs) / 1000)
+            : 0;
+        const trimmed = Math.max(
+          Math.round(totalSecondsToday),
+          Math.max(0, Math.round(baseAcc + liveDelta - Math.max(0, trimSec)))
+        );
+        return {
+          dateISO: todayISO,
+          accumulatedSec: trimmed,
+          isOnline: false,
+          segmentStartMs: null,
+        };
+      });
+    },
+    [todayISO, totalSecondsToday, waitingSeconds]
+  );
+
+  // Safeguard 1: Auto-pause online shift if Edge Auto-Sensor detects portal tab closed for > 2 min
+  useEffect(() => {
+    if (!shiftState.isOnline || isCallActive || !isExtBridgeConnected) {
+      portalClosedSinceRef.current = null;
+      return;
+    }
+    if (watchedPortalTabsCount > 0) {
+      hadPortalTabDuringShiftRef.current = true;
+      portalClosedSinceRef.current = null;
+      return;
+    }
+    if (!hadPortalTabDuringShiftRef.current) return;
+
+    const now = shiftNowMs;
+    if (!portalClosedSinceRef.current) {
+      portalClosedSinceRef.current = now;
+      return;
+    }
+    if (now - portalClosedSinceRef.current >= 2 * 60 * 1000) {
+      const deadSec = Math.round((now - portalClosedSinceRef.current) / 1000);
+      portalClosedSinceRef.current = null;
+      hadPortalTabDuringShiftRef.current = false;
+      handleTrimIdleAndPause(deadSec);
+      setAutoPauseNotice(t.autoPausedPortal);
+    }
+  }, [
+    shiftState.isOnline,
+    isCallActive,
+    isExtBridgeConnected,
+    watchedPortalTabsCount,
+    shiftNowMs,
+    handleTrimIdleAndPause,
+    t.autoPausedPortal,
+  ]);
+
+  const showIdleRollbackPrompt =
+    shiftState.isOnline &&
+    shiftState.dateISO === todayISO &&
+    !isCallActive &&
+    waitingSeconds >= 45 * 60 &&
+    shiftNowMs >= idlePromptSnoozedUntilMs;
+
   // Compute today's surge bonus separately (for portal reconciliation & Floating Buddy)
   const todaySurgeBonusDollars = useMemo(() => {
     let bonus = 0;
@@ -1821,6 +1954,74 @@ export default function App() {
         </div>
       )}
 
+      {showIdleRollbackPrompt && (
+        <div
+          style={{
+            padding: '0.72rem 0.95rem',
+            borderRadius: '10px',
+            background: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.38)',
+            color: '#fde68a',
+            fontSize: '0.81rem',
+            marginBottom: '1rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.75rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            <strong>{t.stillOnShift}</strong> {Math.round(waitingSeconds / 60)}m {t.idleSinceLast}
+          </span>
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => setIdlePromptSnoozedUntilMs(Date.now() + 45 * 60 * 1000)}
+              className="ghost-action"
+              style={{ padding: '0.3rem 0.68rem', fontSize: '0.75rem', color: '#fef3c7', borderColor: 'rgba(251, 191, 36, 0.45)' }}
+            >
+              {t.keepRunning}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTrimIdleAndPause(waitingSeconds)}
+              className="btn btn-primary"
+              style={{ padding: '0.32rem 0.75rem', fontSize: '0.75rem', background: '#f59e0b', color: '#0b0e14' }}
+            >
+              {t.trimAndPause} (-{Math.round(waitingSeconds / 60)}m)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {autoPauseNotice && (
+        <div
+          style={{
+            padding: '0.68rem 0.95rem',
+            borderRadius: '10px',
+            background: 'rgba(56, 189, 248, 0.11)',
+            border: '1px solid rgba(56, 189, 248, 0.34)',
+            color: '#bae6fd',
+            fontSize: '0.8rem',
+            marginBottom: '1rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <span>{autoPauseNotice}</span>
+          <button
+            type="button"
+            onClick={() => setAutoPauseNotice(null)}
+            style={{ background: 'none', border: 'none', color: '#bae6fd', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {recoveredCall && !isCallActive && (
         <div
           style={{
@@ -1937,6 +2138,9 @@ export default function App() {
         waitingSeconds={waitingSeconds}
         nowMs={shiftNowMs}
         onToggleShiftOnline={handleToggleShiftOnline}
+        onAdjustShiftSeconds={handleAdjustShiftSeconds}
+        onSetExactShiftSeconds={handleSetExactShiftSeconds}
+        onResetShiftOnly={handleResetShiftOnly}
         localDailyHistory={localDailyHistory}
         payPeriodSnap={payPeriodSnap}
         callsToday={callsToday}
