@@ -41,6 +41,7 @@ import {
   getDaysInRange,
 } from './utils/dateUtils';
 import { computePayPeriodSnapshot } from './utils/payPeriodEngine';
+import { getStrings } from './utils/i18n';
 
 function hhmmToTodayMs(hhmm, dateISO) {
   if (!hhmm || typeof hhmm !== 'string' || !hhmm.includes(':')) return null;
@@ -136,10 +137,20 @@ export default function App() {
       monthlyGoal: saved?.monthlyGoal ?? 1200,
       shiftTargetHours: saved?.shiftTargetHours ?? 8, // customizable daily hour goal (default 8h/day)
       roundUpMinutes: saved?.roundUpMinutes ?? true, // round up finished calls to whole minute (matches portal billing)
+      taxReservePct: saved?.taxReservePct ?? 0, // optional % tax/withholding reserve
+      transferFeeFlat: saved?.transferFeeFlat ?? 0, // optional flat transfer fee per paycheck ($)
+      paydayLagDays: saved?.paydayLagDays ?? 5, // days after cycle end until payday
+      showMoneyInTabTitle: saved?.showMoneyInTabTitle ?? false, // optional $ in browser tab title
       minCallSeconds: saved?.minCallSeconds ?? 10,
       browserFilter: saved?.browserFilter ?? 'any',
     };
   });
+
+  const [lang, setLang] = useState(() => localStorage.getItem('propio_lang_v2') || 'en');
+  const t = useMemo(() => getStrings(lang), [lang]);
+  useEffect(() => {
+    localStorage.setItem('propio_lang_v2', lang);
+  }, [lang]);
 
   const [todayISO, setTodayISO] = useState(() => getTodayISO());
 
@@ -187,6 +198,73 @@ export default function App() {
   const [activeCallSource, setActiveCallSource] = useState('MANUAL');
   const [durationSeconds, setDurationSeconds] = useState(0);
   const [currentSessionEarnings, setCurrentSessionEarnings] = useState(0);
+
+  // --- Online Shift Time (connected desk time vs. talk time) ---
+  const [shiftState, setShiftState] = useState(() => {
+    const saved = loadJson('propio_shift_online_v2', null);
+    if (saved && saved.dateISO === getTodayISO()) {
+      return {
+        dateISO: saved.dateISO,
+        accumulatedSec: Math.max(0, Number(saved.accumulatedSec || 0)),
+        isOnline: Boolean(saved.isOnline),
+        segmentStartMs: saved.isOnline ? Number(saved.segmentStartMs || Date.now()) : null,
+      };
+    }
+    return { dateISO: getTodayISO(), accumulatedSec: 0, isOnline: false, segmentStartMs: null };
+  });
+  const [shiftNowMs, setShiftNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    localStorage.setItem('propio_shift_online_v2', JSON.stringify(shiftState));
+  }, [shiftState]);
+
+  useEffect(() => {
+    if (!shiftState.isOnline) return undefined;
+    const id = setInterval(() => setShiftNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [shiftState.isOnline]);
+
+  // Auto-clock-in when a call starts so online shift time tracks seamlessly
+  useEffect(() => {
+    if (!isCallActive || !activeCallStartMs) return;
+    setShiftState((prev) => {
+      if (prev.dateISO === todayISO && prev.isOnline) return prev;
+      const baseAcc = prev.dateISO === todayISO ? prev.accumulatedSec : 0;
+      return {
+        dateISO: todayISO,
+        accumulatedSec: baseAcc,
+        isOnline: true,
+        segmentStartMs: activeCallStartMs,
+      };
+    });
+    setShiftNowMs(Date.now());
+  }, [isCallActive, activeCallStartMs, todayISO]);
+
+  const handleToggleShiftOnline = useCallback(() => {
+    const now = Date.now();
+    setShiftNowMs(now);
+    setShiftState((prev) => {
+      const sameDay = prev.dateISO === todayISO;
+      const baseAcc = sameDay ? prev.accumulatedSec : 0;
+      if (sameDay && prev.isOnline) {
+        const deltaSec = prev.segmentStartMs
+          ? Math.max(0, (now - prev.segmentStartMs) / 1000)
+          : 0;
+        return {
+          dateISO: todayISO,
+          accumulatedSec: Math.round(baseAcc + deltaSec),
+          isOnline: false,
+          segmentStartMs: null,
+        };
+      }
+      return {
+        dateISO: todayISO,
+        accumulatedSec: baseAcc,
+        isOnline: true,
+        segmentStartMs: now,
+      };
+    });
+  }, [todayISO]);
 
   // Crash-safe recovered call checkpoint (if browser crashed / GPU froze / reloaded mid-call)
   const [recoveredCall, setRecoveredCall] = useState(() => {
@@ -374,9 +452,9 @@ export default function App() {
           if (profile?.friendCode) setMyFriendCode(profile.friendCode);
           setUserAlias(
             profile?.customName ||
-              profile?.displayName ||
-              googleUser.displayName ||
-              (googleUser.email ? googleUser.email.split('@')[0] : 'Interpreter')
+            profile?.displayName ||
+            googleUser.displayName ||
+            (googleUser.email ? googleUser.email.split('@')[0] : 'Interpreter')
           );
           if (profile?.backupFrequency) {
             setBackupFrequency(profile.backupFrequency);
@@ -659,6 +737,7 @@ export default function App() {
         setCallsToday([]);
         setManualAdjustment(0);
         setManualSecondsAdj(0);
+        setShiftState({ dateISO: nowIso, accumulatedSec: 0, isOnline: false, segmentStartMs: null });
       }
     }, 15000);
     return () => clearInterval(id);
@@ -955,6 +1034,38 @@ export default function App() {
     setCallsToday((prev) => prev.filter((c) => c.id !== id));
   };
 
+  const handleEditLoggedCall = (id, { minutes, type, surge, startTimeHHMM }) => {
+    const mins = Math.max(1, Math.min(600, Math.round(Number(minutes) || 0)));
+    const durationSec = mins * 60;
+    const baseRate = getBaseRate(type);
+    const appliedRate = surge ? Number(rateWindow?.rate || settings.surgeRate || baseRate) : baseRate;
+    const earnings = mins * appliedRate;
+    setCallsToday((prev) =>
+      prev
+        .map((c) => {
+          if (c.id !== id) return c;
+          let nextStartMs = c.startTimeMs;
+          if (startTimeHHMM && startTimeHHMM.includes(':')) {
+            const parsed = hhmmToTodayMs(startTimeHHMM, todayISO);
+            if (parsed) nextStartMs = parsed;
+          }
+          return {
+            ...c,
+            startTimeMs: nextStartMs,
+            endTimeMs: nextStartMs + durationSec * 1000,
+            durationSec,
+            rawDurationSec: durationSec,
+            roundedUp: false,
+            type,
+            surge: Boolean(surge),
+            rate: Number(appliedRate.toFixed(4)),
+            earnings,
+          };
+        })
+        .sort((a, b) => a.startTimeMs - b.startTimeMs)
+    );
+  };
+
   const currentModeKey = settings.payCycleMode === 'monthly' ? 'monthly' : 'biweekly';
   const activeCycleAnchorISO = settings.cycleAnchorISO || DEFAULT_CYCLE_ANCHOR_ISO;
 
@@ -1027,7 +1138,7 @@ export default function App() {
       const priorCycleDollars = Math.max(0, safeCycleTotal - todayDollars);
       const otherCycleAdj =
         currentModeKey === 'monthly' &&
-        current14dStartISO === twoCyclePeriod.cycle2StartISO
+          current14dStartISO === twoCyclePeriod.cycle2StartISO
           ? Number(cyclePriorAdjMap[twoCyclePeriod.cycle1StartISO] || 0)
           : 0;
       const newPriorAdj = Number(
@@ -1133,7 +1244,84 @@ export default function App() {
     setManualAdjustment(0);
     setManualSecondsAdj(0);
     setRecoveredCall(null);
+    setShiftState({ dateISO: todayISO, accumulatedSec: 0, isOnline: false, segmentStartMs: null });
     localStorage.removeItem('propio_active_call_checkpoint_v2');
+  };
+
+  // Localhost-only sample shift loader (stripped from production builds by import.meta.env.DEV)
+  const handleToggleDevSample = () => {
+    if (!import.meta.env.DEV) return;
+    if (callsToday.length > 0) {
+      handleResetToday();
+      setLocalDailyHistory({});
+      setCallHistoryByDate({});
+      setGoals([]);
+      setCyclePriorAdjMap({});
+      localStorage.removeItem('propio_local_daily_v2');
+      localStorage.removeItem('propio_call_history_v2');
+      localStorage.removeItem('propio_goals');
+      localStorage.removeItem('propio_cycle_prior_adj_v2');
+      return;
+    }
+    const baseDate = parseLocalISO(todayISO) || new Date();
+    const mk = (h, m, mins, type, surge) => {
+      const startMs = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m, 0).getTime();
+      const rate = surge ? 0.14 : 0.11;
+      const billedSec = mins * 60;
+      const rawSec = Math.max(30, billedSec - 24);
+      return {
+        id: crypto.randomUUID(),
+        startTimeMs: startMs,
+        endTimeMs: startMs + rawSec * 1000,
+        durationSec: billedSec,
+        rawDurationSec: rawSec,
+        roundedUp: true,
+        type,
+        surge,
+        source: 'AUTO',
+        rate,
+        earnings: mins * rate,
+      };
+    };
+    const sampleToday = [
+      mk(9, 12, 42, 'OPI', false),
+      mk(10, 4, 18, 'VRI', false),
+      mk(10, 31, 26, 'OPI', false),
+      mk(11, 15, 14, 'VRI', false),
+      mk(13, 5, 24, 'OPI', true),
+      mk(13, 36, 16, 'VRI', true),
+      mk(14, 18, 22, 'OPI', false),
+      mk(14, 52, 9, 'OPI', false),
+      mk(15, 10, 19, 'VRI', false),
+    ];
+    // Seed 9 past days in current cycle for rich 14-day bar chart
+    const pastHistory = {};
+    const sampleDailyDollars = [58.4, 44.2, 62.1, 35.8, 0, 51.6, 48.9, 64.5, 41.2];
+    sampleDailyDollars.forEach((amt, idx) => {
+      const d = new Date(baseDate.getTime() - (idx + 1) * 24 * 60 * 60 * 1000);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (amt > 0) {
+        pastHistory[iso] = {
+          earnings: amt,
+          seconds: Math.round((amt / 0.11) * 60),
+          callsCount: Math.max(6, Math.round(amt / 3.5)),
+        };
+      }
+    });
+    setLocalDailyHistory(pastHistory);
+    setCallsToday(sampleToday);
+    setGoals([
+      { id: 'sample-1', name: 'Rent & Bills', cost: 280, category: 'bills' },
+      { id: 'sample-2', name: 'Savings Fund', cost: 180, category: 'savings' },
+      { id: 'sample-3', name: 'Noise-Canceling Headset', cost: 90, category: 'personal' },
+    ]);
+    setShiftState({
+      dateISO: todayISO,
+      accumulatedSec: 5 * 3600 + 25 * 60,
+      isOnline: true,
+      segmentStartMs: Date.now() - 4 * 60 * 1000,
+    });
+    setShiftNowMs(Date.now());
   };
 
   const handleResetProjection = useCallback(() => {
@@ -1294,6 +1482,60 @@ export default function App() {
       : settings.biweeklyGoal ?? 600
   );
 
+  // Live online shift seconds (always >= totalSecondsToday once started or calls logged)
+  const rawShiftSeconds =
+    shiftState.dateISO === todayISO
+      ? shiftState.accumulatedSec +
+      (shiftState.isOnline && shiftState.segmentStartMs
+        ? Math.max(0, (shiftNowMs - shiftState.segmentStartMs) / 1000)
+        : 0)
+      : 0;
+  const onlineShiftSeconds = Math.max(
+    rawShiftSeconds,
+    shiftState.isOnline || rawShiftSeconds > 0 ? totalSecondsToday : 0
+  );
+
+  // Waiting time since last completed call (while clocked in & idle)
+  const lastCallEndMsToday = useMemo(() => {
+    if (!callsToday.length) return 0;
+    return callsToday.reduce(
+      (maxMs, c) => Math.max(maxMs, Number(c.endTimeMs || (c.startTimeMs || 0) + (c.durationSec || 0) * 1000)),
+      0
+    );
+  }, [callsToday]);
+
+  const waitingSeconds = useMemo(() => {
+    if (!shiftState.isOnline || isCallActive || shiftState.dateISO !== todayISO) return 0;
+    const anchor = Math.max(lastCallEndMsToday, Number(shiftState.segmentStartMs || 0));
+    if (!anchor) return 0;
+    return Math.max(0, Math.floor((shiftNowMs - anchor) / 1000));
+  }, [shiftState.isOnline, shiftState.dateISO, shiftState.segmentStartMs, isCallActive, lastCallEndMsToday, shiftNowMs, todayISO]);
+
+  // Compute today's surge bonus separately (for portal reconciliation & Floating Buddy)
+  const todaySurgeBonusDollars = useMemo(() => {
+    let bonus = 0;
+    callsToday.forEach((c) => {
+      if (c.surge) {
+        const base = getBaseRate(c.type || 'OPI');
+        const diff = Math.max(0, Number(c.rate || base) - base);
+        bonus += (Number(c.durationSec || 0) / 60) * diff;
+      }
+    });
+    if (isCallActive && activeCallStartMs && rateWindow && rateWindow.dateISO === todayISO) {
+      const base = getBaseRate(activeCallType);
+      const liveCalc = computeSplitCallEarnings(
+        activeCallStartMs,
+        Math.max(activeCallStartMs, clockMs || Date.now()),
+        base,
+        rateWindow,
+        todayISO
+      );
+      const baseOnly = (durationSeconds / 60) * base;
+      bonus += Math.max(0, liveCalc.earnings - baseOnly);
+    }
+    return bonus;
+  }, [callsToday, getBaseRate, isCallActive, activeCallStartMs, rateWindow, todayISO, activeCallType, clockMs, durationSeconds]);
+
   // Single source of truth for Paycheck Goal & Pace Simulator (shared with Floating Buddy)
   const payPeriodSnap = useMemo(() => {
     const mergedHistory = {
@@ -1301,6 +1543,7 @@ export default function App() {
       [todayISO]: {
         earnings: totalEarnedToday,
         seconds: totalSecondsToday,
+        shiftSeconds: Math.round(onlineShiftSeconds),
         callsCount: callsToday.length,
       },
     };
@@ -1319,12 +1562,15 @@ export default function App() {
       simHoursPerDay,
       isAutoFitGoal,
       goals,
+      paydayLagDays: settings.paydayLagDays ?? 5,
+      locale: t.locale,
     });
   }, [
     localDailyHistory,
     todayISO,
     totalEarnedToday,
     totalSecondsToday,
+    onlineShiftSeconds,
     callsToday.length,
     currentModeKey,
     activeCycleAnchorISO,
@@ -1333,12 +1579,14 @@ export default function App() {
     activeCallType,
     settings.opiRate,
     settings.shiftTargetHours,
+    settings.paydayLagDays,
     activeCyclePriorAdj,
     activePlannedFutureDays,
     includeRestOfToday,
     simHoursPerDay,
     isAutoFitGoal,
     goals,
+    t.locale,
   ]);
 
   const activeTodayTargetHours =
@@ -1389,8 +1637,13 @@ export default function App() {
   }, [localDailyHistory, todayISO, totalEarnedToday, totalSecondsToday, callsToday.length]);
 
   useEffect(() => {
-    document.title = 'Interpreter Tracker';
-  }, []);
+    if (settings.showMoneyInTabTitle) {
+      const prefix = isCallActive ? '● ' : '';
+      document.title = `${prefix}$${totalEarnedToday.toFixed(2)} · Interpreter Tracker`;
+    } else {
+      document.title = 'Interpreter Tracker';
+    }
+  }, [settings.showMoneyInTabTitle, isCallActive, totalEarnedToday]);
 
   const buddy = useFloatingBuddy();
 
@@ -1408,6 +1661,33 @@ export default function App() {
         </div>
 
         <div className="topbar-actions">
+          {import.meta.env.DEV && (
+            <button
+              type="button"
+              onClick={handleToggleDevSample}
+              className="ghost-action font-mono"
+              style={{
+                padding: '0.35rem 0.58rem',
+                fontSize: '0.72rem',
+                color: callsToday.length > 0 ? '#fca5a5' : '#4ade80',
+                borderColor: callsToday.length > 0 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(74, 222, 128, 0.4)',
+              }}
+              title="Local dev preview only (not in production)"
+            >
+              {callsToday.length > 0 ? 'Clear Sample' : 'Load Sample Shift'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setLang((l) => (l === 'en' ? 'es' : 'en'))}
+            className="ghost-action font-mono"
+            style={{ padding: '0.35rem 0.55rem', fontSize: '0.73rem' }}
+            title="Switch interface language (English / Español)"
+          >
+            {lang === 'es' ? 'ES' : 'EN'}
+          </button>
+
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
@@ -1416,7 +1696,7 @@ export default function App() {
             title="Quick Tour, FAQ & Report a Bug"
           >
             <HelpCircle size={14} color="#38bdf8" />
-            Help
+            {t.help}
           </button>
 
           <div
@@ -1471,7 +1751,7 @@ export default function App() {
               style={{ color: 'var(--text-primary)' }}
               title="Back up your history and goals to Google Cloud"
             >
-              <Cloud size={14} color="#38bdf8" /> Cloud Backup
+              <Cloud size={14} color="#38bdf8" /> {t.cloudBackup}
             </button>
           )}
         </div>
@@ -1648,52 +1928,60 @@ export default function App() {
 
       <PaycheckCommandView
         todayISO={todayISO}
-          totalEarnedToday={totalEarnedToday}
-          totalSecondsToday={totalSecondsToday}
-          localDailyHistory={localDailyHistory}
-          payPeriodSnap={payPeriodSnap}
-          callsToday={callsToday}
-          callHistoryByDate={callHistoryByDate}
-          isCallActive={isCallActive}
-          activeCallType={activeCallType}
-          isActiveCallBoosted={isActiveCallBoosted}
-          rateWindow={rateWindow}
-          rateWindowStatus={rateWindowInfo.status}
-          onSetRateWindow={handleSetRateWindow}
-          onExtendRateWindow={handleExtendRateWindow}
-          onClearRateWindow={handleClearRateWindow}
-          currentSessionEarnings={currentSessionEarnings}
-          durationSeconds={durationSeconds}
-          settings={settings}
-          onUpdateSettings={handleUpdateSettings}
-          onChangeCycleAnchor={handleChangeCycleAnchor}
-          onSetCycleGoal={handleSetCycleGoal}
-          onSyncPortalProgress={handleSyncPortalProgress}
-          goals={goals}
-          verifyingCall={verifyingCall}
-          bridgeConnected={bridgeConnected}
-          isAutoArmed={isAutoArmed}
-          isBuddyOpen={buddy.isBuddyOpen}
-          onOpenBuddy={buddy.openBuddy}
-          onOpenAutoModal={() => setShowBridgeModal(true)}
-          onOpenSettings={() => setShowSettingsModal(true)}
-          onStartManualCall={handleStartManualCall}
-          onSwitchActiveCallType={setActiveCallType}
-          onStopCall={handleStopCall}
-          onDiscardActiveCall={handleDiscardActiveCall}
-          onAddMissedCall={handleAddMissedCall}
-          onDeleteLoggedCall={handleDeleteLoggedCall}
-          onAddGoal={handleAddGoal}
-          onEditGoal={handleEditGoal}
-          onReorderGoal={handleReorderGoal}
-          onDeleteGoal={handleDeleteGoal}
-          simHoursPerDay={simHoursPerDay}
-          isAutoFitGoal={isAutoFitGoal}
-          includeRestOfToday={includeRestOfToday}
-          hasCustomProjection={hasCustomProjection}
-          onChangePlannedFutureDays={handleChangePlannedFutureDays}
-          onToggleIncludeRestOfToday={setIncludeRestOfToday}
-          onChangeSimHours={handleManualSimHours}
+        lang={lang}
+        totalEarnedToday={totalEarnedToday}
+        totalSecondsToday={totalSecondsToday}
+        todaySurgeBonusDollars={todaySurgeBonusDollars}
+        onlineShiftSeconds={onlineShiftSeconds}
+        isShiftOnline={shiftState.isOnline && shiftState.dateISO === todayISO}
+        waitingSeconds={waitingSeconds}
+        nowMs={shiftNowMs}
+        onToggleShiftOnline={handleToggleShiftOnline}
+        localDailyHistory={localDailyHistory}
+        payPeriodSnap={payPeriodSnap}
+        callsToday={callsToday}
+        callHistoryByDate={callHistoryByDate}
+        isCallActive={isCallActive}
+        activeCallType={activeCallType}
+        isActiveCallBoosted={isActiveCallBoosted}
+        rateWindow={rateWindow}
+        rateWindowStatus={rateWindowInfo.status}
+        onSetRateWindow={handleSetRateWindow}
+        onExtendRateWindow={handleExtendRateWindow}
+        onClearRateWindow={handleClearRateWindow}
+        currentSessionEarnings={currentSessionEarnings}
+        durationSeconds={durationSeconds}
+        settings={settings}
+        onUpdateSettings={handleUpdateSettings}
+        onChangeCycleAnchor={handleChangeCycleAnchor}
+        onSetCycleGoal={handleSetCycleGoal}
+        onSyncPortalProgress={handleSyncPortalProgress}
+        goals={goals}
+        verifyingCall={verifyingCall}
+        bridgeConnected={bridgeConnected}
+        isAutoArmed={isAutoArmed}
+        isBuddyOpen={buddy.isBuddyOpen}
+        onOpenBuddy={buddy.openBuddy}
+        onOpenAutoModal={() => setShowBridgeModal(true)}
+        onOpenSettings={() => setShowSettingsModal(true)}
+        onStartManualCall={handleStartManualCall}
+        onSwitchActiveCallType={setActiveCallType}
+        onStopCall={handleStopCall}
+        onDiscardActiveCall={handleDiscardActiveCall}
+        onAddMissedCall={handleAddMissedCall}
+        onEditLoggedCall={handleEditLoggedCall}
+        onDeleteLoggedCall={handleDeleteLoggedCall}
+        onAddGoal={handleAddGoal}
+        onEditGoal={handleEditGoal}
+        onReorderGoal={handleReorderGoal}
+        onDeleteGoal={handleDeleteGoal}
+        simHoursPerDay={simHoursPerDay}
+        isAutoFitGoal={isAutoFitGoal}
+        includeRestOfToday={includeRestOfToday}
+        hasCustomProjection={hasCustomProjection}
+        onChangePlannedFutureDays={handleChangePlannedFutureDays}
+        onToggleIncludeRestOfToday={setIncludeRestOfToday}
+        onChangeSimHours={handleManualSimHours}
         onEnableAutoFit={handleEnableAutoFit}
         onResetProjection={handleResetProjection}
       />
@@ -1827,8 +2115,14 @@ export default function App() {
 
       <FloatingBuddyRenderer
         buddy={buddy}
+        lang={lang}
         totalEarnedToday={totalEarnedToday}
         totalSecondsToday={totalSecondsToday}
+        callsCountToday={callsToday.length}
+        todaySurgeBonusDollars={todaySurgeBonusDollars}
+        onlineShiftSeconds={onlineShiftSeconds}
+        isShiftOnline={shiftState.isOnline && shiftState.dateISO === todayISO}
+        waitingSeconds={waitingSeconds}
         dailyGoalDollars={dailyGoalDollars}
         dailyTargetHours={activeTodayTargetHours}
         dailyTargetLabel={payPeriodSnap.activeSimHoursLabel}

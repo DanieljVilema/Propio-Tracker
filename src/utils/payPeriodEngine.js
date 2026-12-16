@@ -23,6 +23,15 @@ export function formatHoursClean(hoursFloat) {
   return `${h}h ${m}m`;
 }
 
+export function estimateNetAmount(grossAmount, taxReservePct = 0, transferFeeFlat = 0) {
+  const gross = Math.max(0, Number(grossAmount || 0));
+  const pct = Math.min(60, Math.max(0, Number(taxReservePct || 0)));
+  const fee = Math.max(0, Number(transferFeeFlat || 0));
+  if (pct <= 0 && fee <= 0) return gross;
+  const afterTax = gross * (1 - pct / 100);
+  return Math.max(0, afterTax - fee);
+}
+
 /**
  * Simple, Honest Pay-Period & "Hours-Per-Day -> Goal" Projection Engine.
  * Separates:
@@ -45,6 +54,8 @@ export function computePayPeriodSnapshot({
   simHoursPerDay = null,
   isAutoFitGoal = false,
   goals = [],
+  paydayLagDays = 5,
+  locale = 'en-US',
 }) {
   const baseRate = Math.max(0.01, Number(opiRate ?? effectiveRatePerMin ?? 0.11));
   const safeDailyHours = Math.max(1, Number(dailyHoursGoal || 8));
@@ -93,9 +104,10 @@ export function computePayPeriodSnapshot({
     }
 
     const dObj = new Date(`${dateStr}T12:00:00`);
-    const weekdayShort = dObj.toLocaleDateString('en-US', { weekday: 'narrow' });
-    const weekdayName = dObj.toLocaleDateString('en-US', { weekday: 'short' });
+    const weekdayShort = dObj.toLocaleDateString(locale, { weekday: 'narrow' });
+    const weekdayName = dObj.toLocaleDateString(locale, { weekday: 'short' });
     const dayNum = dateStr.slice(8).replace(/^0/, '');
+    const shiftSeconds = entry ? Math.max(0, Number(entry.shiftSeconds || 0)) : 0;
 
     return {
       date: dateStr,
@@ -104,8 +116,8 @@ export function computePayPeriodSnapshot({
       weekdayShort,
       weekdayName,
       isDefaultWeekday: isFuture ? getDefaultWorkdayOn(dateStr) : false,
-      label: dObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      shortDateWithDay: `${weekdayName}, ${dObj.toLocaleDateString('en-US', {
+      label: dObj.toLocaleDateString(locale, { month: 'short', day: 'numeric' }),
+      shortDateWithDay: `${weekdayName}, ${dObj.toLocaleDateString(locale, {
         month: 'short',
         day: 'numeric',
       })}`,
@@ -113,9 +125,38 @@ export function computePayPeriodSnapshot({
       isFuture,
       earnings,
       seconds,
+      shiftSeconds,
       callsCount,
     };
   });
+
+  // Best worked day in this cycle so far
+  let bestDayInCycle = null;
+  for (const bar of rawDayBars) {
+    if (!bar.isFuture && bar.earnings > 0) {
+      if (!bestDayInCycle || bar.earnings > bestDayInCycle.earnings) {
+        bestDayInCycle = { date: bar.date, label: bar.label, earnings: Number(bar.earnings.toFixed(2)) };
+      }
+    }
+  }
+
+  // Previous cycle earnings comparison (immediately preceding 14d or 28d period)
+  const prevEnd = new Date(period.start.getTime() - 24 * 60 * 60 * 1000);
+  const prevStart = new Date(period.start.getTime() - totalDays * 24 * 60 * 60 * 1000);
+  const prevDays = getDaysInRange(prevStart, prevEnd);
+  let prevCycleEarned = 0;
+  for (const dStr of prevDays) {
+    const e = mergedHistory[dStr];
+    if (e && Number(e.earnings) > 0) {
+      prevCycleEarned += Number(e.earnings);
+    }
+  }
+  prevCycleEarned = Number(prevCycleEarned.toFixed(2));
+
+  // Estimated payday (cycle end + paydayLagDays)
+  const safeLag = Math.min(21, Math.max(0, Math.round(Number(paydayLagDays ?? 5))));
+  const paydayDate = new Date(period.end.getTime() + safeLag * 24 * 60 * 60 * 1000);
+  const paydayLabel = paydayDate.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 
   const todayEntry = rawDayBars[todayIdx] || { earnings: 0, seconds: 0, callsCount: 0 };
 
@@ -362,6 +403,13 @@ export function computePayPeriodSnapshot({
     periodCallsSoFar,
     activeDaysWorked,
     avgPerWorkedDay,
+    bestDayInCycle,
+    prevCycleEarned,
+    prevCycleDeltaPct:
+      prevCycleEarned >= 5
+        ? Math.round(((periodEarnedSoFar - prevCycleEarned) / prevCycleEarned) * 100)
+        : null,
+    paydayLabel,
     baseRate,
     activeSimHours,
     activeSimHoursLabel: formatHoursClean(activeSimHours),

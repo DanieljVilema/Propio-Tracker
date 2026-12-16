@@ -12,6 +12,10 @@ export function SettingsModal({
   const [surgeRate, setSurgeRate] = useState(String(settings.surgeRate ?? 0.14));
   const [shiftTargetHours, setShiftTargetHours] = useState(String(settings.shiftTargetHours ?? 8));
   const [roundUpMinutes, setRoundUpMinutes] = useState(settings.roundUpMinutes !== false);
+  const [taxReservePct, setTaxReservePct] = useState(String(settings.taxReservePct ?? 0));
+  const [transferFeeFlat, setTransferFeeFlat] = useState(String(settings.transferFeeFlat ?? 0));
+  const [paydayLagDays, setPaydayLagDays] = useState(String(settings.paydayLagDays ?? 5));
+  const [showMoneyInTabTitle, setShowMoneyInTabTitle] = useState(Boolean(settings.showMoneyInTabTitle));
   const [confirmReset, setConfirmReset] = useState(false);
 
   const handleSave = (e) => {
@@ -20,6 +24,9 @@ export function SettingsModal({
     const parsedVri = Math.max(0.01, parseFloat(vriRate) || parsedOpi);
     const parsedSurge = Math.max(0.01, parseFloat(surgeRate) || parsedOpi);
     const parsedShiftHrs = Math.min(16, Math.max(1, parseFloat(shiftTargetHours) || 8));
+    const parsedTax = Math.min(60, Math.max(0, parseFloat(taxReservePct) || 0));
+    const parsedFee = Math.min(200, Math.max(0, parseFloat(transferFeeFlat) || 0));
+    const parsedLag = Math.min(21, Math.max(0, parseInt(paydayLagDays, 10) || 0));
 
     onUpdateSettings({
       opiRate: parsedOpi,
@@ -27,6 +34,10 @@ export function SettingsModal({
       surgeRate: parsedSurge,
       shiftTargetHours: parsedShiftHrs,
       roundUpMinutes,
+      taxReservePct: parsedTax,
+      transferFeeFlat: parsedFee,
+      paydayLagDays: parsedLag,
+      showMoneyInTabTitle,
     });
 
     onClose();
@@ -144,6 +155,82 @@ export function SettingsModal({
                 </div>
               </div>
             </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.55rem',
+                cursor: 'pointer',
+                marginTop: '0.65rem',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={showMoneyInTabTitle}
+                onChange={(e) => setShowMoneyInTabTitle(e.target.checked)}
+                style={{ marginTop: '0.2rem' }}
+              />
+              <div>
+                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Show today&apos;s $ in browser tab title
+                </div>
+                <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', lineHeight: 1.4, marginTop: '0.12rem' }}>
+                  Off by default for privacy when sharing screens.
+                </div>
+              </div>
+            </label>
+          </div>
+
+          {/* Group 4: Net Pay & Payday Estimate */}
+          <div style={{ paddingTop: '0.85rem', borderTop: '1px solid var(--border-subtle)' }}>
+            <div className="section-label" style={{ marginBottom: '0.45rem' }}>
+              Net Take-Home &amp; Payday (Optional)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.55rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '0.28rem' }}>
+                  Tax / Fee (%)
+                </label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="60"
+                  className="input font-mono"
+                  value={taxReservePct}
+                  onChange={(e) => setTaxReservePct(e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '0.28rem' }}>
+                  Transfer Fee ($)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="200"
+                  className="input font-mono"
+                  value={transferFeeFlat}
+                  onChange={(e) => setTransferFeeFlat(e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '0.28rem' }}>
+                  Payday Lag (d)
+                </label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="21"
+                  className="input font-mono"
+                  value={paydayLagDays}
+                  onChange={(e) => setPaydayLagDays(e.target.value)}
+                />
+              </div>
+            </div>
           </div>
 
           <div className="flex-between" style={{ paddingTop: '0.45rem', borderTop: '1px solid var(--border-subtle)', gap: '0.75rem' }}>

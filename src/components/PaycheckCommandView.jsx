@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Phone,
   PhoneOff,
@@ -21,9 +21,22 @@ import {
   Calendar,
   Cpu,
   PictureInPicture2,
+  BarChart3,
+  Clock,
+  Pause,
+  Play,
+  Coffee,
+  Activity,
+  DollarSign,
+  PhoneCall,
 } from 'lucide-react';
 import { GoalList } from './GoalList';
-import { computePayPeriodSnapshot, formatHoursClean } from '../utils/payPeriodEngine';
+import {
+  computePayPeriodSnapshot,
+  formatHoursClean,
+  estimateNetAmount,
+} from '../utils/payPeriodEngine';
+import { getStrings } from '../utils/i18n';
 import {
   formatDurationHMS,
   formatDurationCompact,
@@ -90,9 +103,12 @@ function getDefaultWindowTimes() {
   return { start, end };
 }
 
-function FintechMoney({ amount, size = '3rem', color = '#f8fafc' }) {
-  const formatted = Math.max(0, Number(amount || 0)).toFixed(2);
-  const [dollars, cents] = formatted.split('.');
+function FintechMoney({ amount, size = '3rem', color = '#f8fafc', showThirdDigit = false }) {
+  const safe = Math.max(0, Number(amount || 0));
+  const formatted = safe.toFixed(showThirdDigit ? 3 : 2);
+  const [dollars, frac] = formatted.split('.');
+  const cents = frac.slice(0, 2);
+  const third = showThirdDigit ? frac.slice(2, 3) : '';
   return (
     <span
       className="font-mono"
@@ -109,14 +125,94 @@ function FintechMoney({ amount, size = '3rem', color = '#f8fafc' }) {
       <span style={{ fontSize: '0.54em', color: 'var(--text-muted)', fontWeight: 600 }}>
         .{cents}
       </span>
+      {showThirdDigit && (
+        <span style={{ fontSize: '0.42em', color: 'var(--text-muted)', opacity: 0.58, fontWeight: 600 }}>
+          {third}
+        </span>
+      )}
     </span>
+  );
+}
+
+function ShiftProgressRing({ pct = 0, isSurge = false, isCallActive = false, speedLabel = '' }) {
+  const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
+  const r = 46;
+  const circ = 2 * Math.PI * r;
+  // 270-degree minimal digital cluster arc (leaves clean open mouth at the bottom for speed)
+  const arcLen = circ * 0.75;
+  const fillLen = arcLen * (clamped / 100);
+  const strokeColor = isSurge ? '#fbbf24' : clamped >= 100 ? '#4ade80' : isCallActive ? '#2dd4bf' : '#22c55e';
+
+  return (
+    <div className="ring-svg-wrap" title={`${Math.round(clamped)}% of today's talk goal`}>
+      <svg width="116" height="116" viewBox="0 0 116 116" aria-hidden="true">
+        <circle
+          cx="58"
+          cy="58"
+          r={r}
+          fill="none"
+          stroke="rgba(148, 163, 184, 0.16)"
+          strokeWidth="9"
+          strokeLinecap="round"
+          strokeDasharray={`${arcLen} ${circ}`}
+          transform="rotate(135 58 58)"
+        />
+        <circle
+          cx="58"
+          cy="58"
+          r={r}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="9"
+          strokeLinecap="round"
+          strokeDasharray={`${fillLen} ${circ}`}
+          transform="rotate(135 58 58)"
+          style={{
+            transition: 'stroke-dasharray 0.4s ease, stroke 0.25s ease',
+            filter: isCallActive || isSurge ? `drop-shadow(0 0 6px ${strokeColor}66)` : 'none',
+          }}
+        />
+      </svg>
+      <div className="ring-svg-center" style={{ paddingTop: '2px' }}>
+        <span
+          className="font-mono"
+          style={{ fontSize: '1.38rem', fontWeight: 800, color: strokeColor, lineHeight: 1 }}
+        >
+          {Math.round(clamped)}%
+        </span>
+        <span style={{ fontSize: '0.58rem', color: 'var(--text-muted)', marginTop: '3px', fontWeight: 700, letterSpacing: '0.06em' }}>
+          TODAY
+        </span>
+        {speedLabel && (
+          <span
+            className="font-mono"
+            style={{
+              position: 'absolute',
+              bottom: '6px',
+              fontSize: '0.64rem',
+              fontWeight: 700,
+              color: isSurge ? '#fbbf24' : isCallActive ? '#4ade80' : 'var(--text-muted)',
+            }}
+          >
+            {speedLabel}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
 export function PaycheckCommandView({
   todayISO,
+  lang = 'en',
   totalEarnedToday,
   totalSecondsToday,
+  todaySurgeBonusDollars = 0,
+  onlineShiftSeconds = 0,
+  isShiftOnline = false,
+  waitingSeconds = 0,
+  nowMs = 0,
+  onToggleShiftOnline,
   localDailyHistory,
   payPeriodSnap,
   callsToday,
@@ -150,6 +246,7 @@ export function PaycheckCommandView({
   onStopCall,
   onDiscardActiveCall,
   onAddMissedCall,
+  onEditLoggedCall,
   onDeleteLoggedCall,
   onAddGoal,
   onEditGoal,
@@ -165,7 +262,7 @@ export function PaycheckCommandView({
   onEnableAutoFit,
   onResetProjection,
 }) {
-  const [syncPanelLocation, setSyncPanelLocation] = useState(null); // null | 'card1' | 'card2'
+  const [syncPanelLocation, setSyncPanelLocation] = useState(null);
   const [syncCycleDraft, setSyncCycleDraft] = useState('');
   const [syncHoursDraft, setSyncHoursDraft] = useState('0');
   const [syncMinsDraft, setSyncMinsDraft] = useState('0');
@@ -174,14 +271,14 @@ export function PaycheckCommandView({
   const [winStartDraft, setWinStartDraft] = useState('09:30');
   const [winEndDraft, setWinEndDraft] = useState('10:30');
   const [winRateDraft, setWinRateDraft] = useState(String(settings.surgeRate || 0.14));
-  const [winZoneDraft, setWinZoneDraft] = useState('local'); // 'local' | 'CST' | 'EST'
-  const [winRuleDraft, setWinRuleDraft] = useState('start'); // 'start' | 'split'
+  const [winZoneDraft, setWinZoneDraft] = useState('local');
+  const [winRuleDraft, setWinRuleDraft] = useState('start');
   const [winError, setWinError] = useState('');
 
   const [editingMainGoal, setEditingMainGoal] = useState(false);
   const [mainGoalDraft, setMainGoalDraft] = useState('');
 
-  const [showCallsDrawer, setShowCallsDrawer] = useState(false);
+  const [bottomTab, setBottomTab] = useState('calls'); // 'calls' | 'peaks'
   const [selectedLogDateISO, setSelectedLogDateISO] = useState(todayISO);
   const [showAddCallForm, setShowAddCallForm] = useState(false);
   const [missedMinsDraft, setMissedMinsDraft] = useState('');
@@ -190,6 +287,12 @@ export function PaycheckCommandView({
   const [missedTimeDraft, setMissedTimeDraft] = useState('');
   const [showScheduleEditor, setShowScheduleEditor] = useState(false);
   const [showPacePlanner, setShowPacePlanner] = useState(false);
+  const [dismissedBreakNudge, setDismissedBreakNudge] = useState(false);
+  const [editingCallId, setEditingCallId] = useState(null);
+  const [editCallMins, setEditCallMins] = useState('');
+  const [editCallType, setEditCallType] = useState('OPI');
+  const [editCallSurge, setEditCallSurge] = useState(false);
+  const [editCallTime, setEditCallTime] = useState('');
   const [cycleStartDraft, setCycleStartDraft] = useState('');
   const [setupDismissed, setSetupDismissed] = useState(
     () => localStorage.getItem('propio_setup_guide_dismissed_v1') === 'true'
@@ -251,11 +354,131 @@ export function PaycheckCommandView({
   );
   const remainingDollarsToday = Math.max(0, dailyGoalDollars - totalEarnedToday);
 
-  const todayDateLabel = new Date(`${todayISO}T12:00:00`).toLocaleDateString('en-US', {
+  const t = useMemo(() => getStrings(lang), [lang]);
+  const todayDateLabel = new Date(`${todayISO}T12:00:00`).toLocaleDateString(t.locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
   });
+
+  const todayAnalytics = useMemo(() => {
+    const count = callsToday.length;
+    let opiSec = 0;
+    let maxSec = 0;
+    let sumSec = 0;
+    callsToday.forEach((c) => {
+      const sec = Number(c.durationSec || 0);
+      sumSec += sec;
+      if (sec > maxSec) maxSec = sec;
+      if (c.type !== 'VRI') opiSec += sec;
+    });
+    const avgMin = count > 0 ? Math.round(sumSec / count / 60) : 0;
+    const maxMin = maxSec > 0 ? Math.round(maxSec / 60) : 0;
+    const opiPct = sumSec > 0 ? Math.round((opiSec / sumSec) * 100) : 0;
+    const vriPct = sumSec > 0 ? 100 - opiPct : 0;
+    const utilPct =
+      onlineShiftSeconds >= 60
+        ? Math.min(100, Math.round((totalSecondsToday / onlineShiftSeconds) * 100))
+        : null;
+    const realPerHr =
+      onlineShiftSeconds >= 60 ? totalEarnedToday / (onlineShiftSeconds / 3600) : null;
+    const talkPerHr =
+      totalSecondsToday >= 60
+        ? totalEarnedToday / (totalSecondsToday / 3600)
+        : activeRate * 60;
+
+    let etaFinishLabel = null;
+    const remTalkSec = Number(snap.rawRemainingTodaySeconds || 0);
+    if (
+      nowMs > 0 &&
+      remTalkSec > 60 &&
+      onlineShiftSeconds >= 1800 &&
+      utilPct !== null &&
+      utilPct >= 15
+    ) {
+      const estRealRemSec = remTalkSec / (utilPct / 100);
+      if (estRealRemSec <= 14 * 3600) {
+        const finDate = new Date(nowMs + estRealRemSec * 1000);
+        etaFinishLabel = finDate.toLocaleTimeString(t.locale, {
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+      }
+    }
+
+    return {
+      count,
+      avgMin,
+      maxMin,
+      opiPct,
+      vriPct,
+      utilPct,
+      realPerHr,
+      talkPerHr,
+      etaFinishLabel,
+    };
+  }, [callsToday, onlineShiftSeconds, totalSecondsToday, totalEarnedToday, activeRate, snap.rawRemainingTodaySeconds, nowMs, t.locale]);
+
+  const peakHoursData = useMemo(() => {
+    const hourBuckets = Array.from({ length: 24 }, (_, h) => ({
+      hour: h,
+      earnings: 0,
+      seconds: 0,
+      calls: 0,
+    }));
+    const allDays = { ...(callHistoryByDate || {}) };
+    if (callsToday.length > 0) allDays[todayISO] = callsToday;
+    let totalSamples = 0;
+    Object.values(allDays).forEach((dayCalls) => {
+      if (!Array.isArray(dayCalls)) return;
+      dayCalls.forEach((c) => {
+        if (!c?.startTimeMs) return;
+        const h = new Date(c.startTimeMs).getHours();
+        if (h >= 0 && h < 24) {
+          hourBuckets[h].earnings += Number(c.earnings || 0);
+          hourBuckets[h].seconds += Number(c.durationSec || 0);
+          hourBuckets[h].calls += 1;
+          totalSamples += 1;
+        }
+      });
+    });
+    const maxEarnings = Math.max(0, ...hourBuckets.map((b) => b.earnings));
+    const visibleHours = hourBuckets.filter((b) => b.hour >= 6 && b.hour <= 23);
+    const topHour = [...hourBuckets].sort((a, b) => b.earnings - a.earnings)[0];
+    return {
+      totalSamples,
+      maxEarnings,
+      visibleHours,
+      topHour: topHour && topHour.earnings > 0 ? topHour : null,
+    };
+  }, [callHistoryByDate, callsToday, todayISO]);
+
+  const hasNetConfig =
+    Number(settings.taxReservePct || 0) > 0 || Number(settings.transferFeeFlat || 0) > 0;
+  const todayNetEstimate = estimateNetAmount(totalEarnedToday, settings.taxReservePct, 0);
+  const cycleNetEstimate = estimateNetAmount(
+    snap.periodEarnedSoFar,
+    settings.taxReservePct,
+    settings.transferFeeFlat
+  );
+  const goalNetEstimate = estimateNetAmount(
+    mainGoal,
+    settings.taxReservePct,
+    settings.transferFeeFlat
+  );
+
+  const liveEffectiveRate = isActiveCallBoosted
+    ? Number(rateWindow?.rate || activeRate)
+    : activeCallType === 'VRI'
+      ? settings.vriRate
+      : settings.opiRate;
+  const livePerHour = liveEffectiveRate * 60;
+  const livePerSec = liveEffectiveRate / 60;
+  const liveCallFixed3 = Math.max(0, currentSessionEarnings).toFixed(3);
+  const liveCallWhole = liveCallFixed3.slice(0, -1);
+  const liveCallThird = liveCallFixed3.slice(-1);
+
+  const todayPortalBaseEstimate = Math.max(0, totalEarnedToday - todaySurgeBonusDollars);
 
   const openSyncPanel = (location) => {
     setShowRateWindowForm(false);
@@ -367,7 +590,10 @@ export function PaycheckCommandView({
             gap: '0.35rem',
           }}
         >
-          <ChevronDown size={13} /> Already worked today? <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>(Optional · currently {formatHoursClean(previewTodaySec / 3600)})</span>
+          <ChevronDown size={13} /> Already worked today?{' '}
+          <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
+            (Optional · currently {formatHoursClean(previewTodaySec / 3600)})
+          </span>
         </summary>
 
         <div style={{ marginTop: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
@@ -464,12 +690,12 @@ export function PaycheckCommandView({
 
   const previewScheduleObj = parseLocalISO(cycleStartDraft)
     ? (() => {
-      const ref = parseLocalISO(todayISO) || new Date();
-      return {
-        bw: getBiweeklyPeriod(ref, cycleStartDraft),
-        tc: getTwoCyclePeriod(ref, cycleStartDraft),
-      };
-    })()
+        const ref = parseLocalISO(todayISO) || new Date();
+        return {
+          bw: getBiweeklyPeriod(ref, cycleStartDraft),
+          tc: getTwoCyclePeriod(ref, cycleStartDraft),
+        };
+      })()
     : null;
 
   const commitMainGoal = () => {
@@ -533,13 +759,24 @@ export function PaycheckCommandView({
 
   const mainGoalRemainingDollars = Math.max(0, mainGoal - snap.periodEarnedSoFar);
   const mainGoalRemainingMins =
-    activeRate > 0 ? Math.ceil(mainGoalRemainingDollars / activeRate) : 0;
+    settings.opiRate > 0 ? Math.ceil(mainGoalRemainingDollars / settings.opiRate) : 0;
 
   const showSetupGuide =
     !setupDismissed && (snap.periodEarnedSoFar < 0.01 || !bridgeConnected || goals.length === 0);
 
+  // Bar chart scale (includes daily target line cleanly)
+  const chartMaxVal = Math.max(
+    snap.perDayDollars * 1.15 || 30,
+    ...snap.dayBars.map((b) => (b.earnings || 0) * 1.12)
+  );
+  const targetLineBottomPct =
+    chartMaxVal > 0 && snap.perDayDollars > 0
+      ? Math.min(92, Math.max(8, (snap.perDayDollars / chartMaxVal) * 100))
+      : null;
+
   return (
-    <div className="focus-stack">
+    <div className="cockpit-stack">
+      {/* Optional compact Quick Start strip for brand-new users */}
       {showSetupGuide && (
         <div className="setup-guide-strip">
           <div className="flex-between" style={{ gap: '0.5rem' }}>
@@ -556,11 +793,7 @@ export function PaycheckCommandView({
             </button>
           </div>
           <div className="setup-guide-steps">
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="setup-step-chip"
-            >
+            <button type="button" onClick={onOpenSettings} className="setup-step-chip">
               1. Pay rate (${settings.opiRate}/m)
             </button>
             <button
@@ -597,177 +830,404 @@ export function PaycheckCommandView({
         </div>
       )}
 
-      {/* =========================================================
-          ZONE 01: LIVE SHIFT (TODAY)
-         ========================================================= */}
-      <div className="zone-block">
-        <div className="zone-header">
-          <span className="zone-step">01</span>
-          <div className="zone-title-wrap">
-            <h2 className="zone-title">Live Shift</h2>
-          </div>
+      {/* =====================================================================
+          SLIM TOP UTILITY BAR (Replaces bulky Tools Dock)
+         ===================================================================== */}
+      <div className="utility-strip">
+        <div className="utility-strip-left">
+          {/* Auto-Sensor Status Pill */}
+          <button
+            type="button"
+            onClick={onOpenAutoModal}
+            className="ghost-action"
+            style={{
+              fontSize: '0.74rem',
+              padding: '0.32rem 0.62rem',
+              borderColor: bridgeConnected
+                ? isAutoArmed
+                  ? 'rgba(34, 197, 94, 0.42)'
+                  : 'rgba(245, 158, 11, 0.4)'
+                : 'rgba(56, 189, 248, 0.35)',
+            }}
+            title="Manage hands-free Edge Auto-Sensor extension"
+          >
+            {bridgeConnected ? (
+              <span className={`status-dot ${isAutoArmed ? 'green' : 'amber'}`} />
+            ) : (
+              <Cpu size={13} color="#38bdf8" />
+            )}
+            <span>
+              {bridgeConnected
+                ? isAutoArmed
+                  ? 'Auto-Sensor Active'
+                  : 'Auto-Sensor Paused'
+                : 'Install Auto-Sensor'}
+            </span>
+          </button>
+
+          {/* Online Shift Timer Pill */}
+          {onToggleShiftOnline && (
+            <button
+              type="button"
+              onClick={onToggleShiftOnline}
+              className="ghost-action font-mono"
+              style={{
+                fontSize: '0.73rem',
+                padding: '0.32rem 0.62rem',
+                borderColor: isShiftOnline
+                  ? 'rgba(34, 197, 94, 0.42)'
+                  : onlineShiftSeconds > 0
+                    ? 'rgba(245, 158, 11, 0.4)'
+                    : undefined,
+                color: isShiftOnline
+                  ? '#86efac'
+                  : onlineShiftSeconds > 0
+                    ? '#fde68a'
+                    : 'var(--text-secondary)',
+              }}
+              title="Tracks total connected desk time (auto-starts on your first call; pause on breaks)"
+            >
+              {isShiftOnline ? (
+                <>
+                  <span className="status-dot green" />
+                  {t.onlineShift} {formatDurationCompact(onlineShiftSeconds)}
+                  <Pause size={11} style={{ opacity: 0.8 }} />
+                </>
+              ) : onlineShiftSeconds > 0 ? (
+                <>
+                  <span className="status-dot amber" />
+                  {formatDurationCompact(onlineShiftSeconds)} · {t.resumeShift}
+                  <Play size={11} />
+                </>
+              ) : (
+                <>
+                  <Clock size={12} color="#94a3b8" /> {t.startShift}
+                </>
+              )}
+            </button>
+          )}
+
+          {/* Base Rate Pill */}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="ghost-action font-mono"
+            style={{ fontSize: '0.73rem', padding: '0.32rem 0.6rem' }}
+            title="Edit OPI/VRI pay rates, tax reserve, payday & rounding"
+          >
+            ${settings.opiRate}/m · {t.editRate}
+          </button>
+
+          {/* Surge Window Pill / Live Controls */}
+          {isRateWindowLive && rateWindow ? (
+            <div className="rate-window-live-pill font-mono">
+              <Zap size={11} />
+              <button
+                type="button"
+                onClick={openRateWindowEditor}
+                title="Edit surge hours or billing rule"
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  fontSize: 'inherit',
+                  padding: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
+                <Pencil size={10} style={{ opacity: 0.78 }} />
+              </button>
+              <button
+                type="button"
+                onClick={() => onExtendRateWindow?.(15)}
+                className="rate-extend-btn"
+                title="Extend boosted rate by 15 minutes"
+              >
+                +15m
+              </button>
+              <button
+                type="button"
+                onClick={() => onExtendRateWindow?.(30)}
+                className="rate-extend-btn"
+                title="Extend boosted rate by 30 minutes"
+              >
+                +30m
+              </button>
+              <button
+                type="button"
+                onClick={onClearRateWindow}
+                className="rate-extend-btn"
+                title="End boosted rate window"
+              >
+                ×
+              </button>
+            </div>
+          ) : rateWindowStatus === 'scheduled' && rateWindow ? (
+            <div className="rate-window-sched-pill font-mono">
+              <Timer size={11} />
+              <button
+                type="button"
+                onClick={openRateWindowEditor}
+                title="Edit scheduled surge hours"
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  fontSize: 'inherit',
+                  padding: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
+                <Pencil size={10} style={{ opacity: 0.78 }} />
+              </button>
+              <button
+                type="button"
+                onClick={onClearRateWindow}
+                className="rate-extend-btn"
+                title="Remove scheduled rate window"
+              >
+                ×
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={openRateWindowEditor}
+              className={`ghost-action ${showRateWindowForm ? 'active' : ''}`}
+              style={{ fontSize: '0.73rem', padding: '0.32rem 0.6rem' }}
+              title="Schedule temporary surge / boosted rate hours"
+            >
+              <Zap size={12} color="#fbbf24" /> {t.surgeWindow}
+            </button>
+          )}
         </div>
 
+        {/* Right: 1-Click Floating Mini-Timer Pop Out */}
+        <div className="utility-strip-right">
+          <button
+            type="button"
+            onClick={onOpenBuddy}
+            className={isBuddyOpen ? 'ghost-action' : 'btn btn-primary'}
+            style={{
+              padding: '0.35rem 0.75rem',
+              fontSize: '0.75rem',
+              borderColor: isBuddyOpen ? 'rgba(56, 189, 248, 0.45)' : undefined,
+              color: isBuddyOpen ? '#38bdf8' : undefined,
+            }}
+          >
+            <PictureInPicture2 size={13} />
+            {isBuddyOpen ? 'Close Mini-Timer' : 'Pop Out Mini-Timer'}
+          </button>
+        </div>
+      </div>
+
+      {/* Inline Surge Window Editor Popover (appears cleanly below Utility Strip) */}
+      {showRateWindowForm && (
+        <form onSubmit={saveRateWindow} className="rate-window-form" style={{ marginTop: 0 }}>
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <strong style={{ color: '#fbbf24' }}>Temporary Rate Window</strong> — auto-resets to ${settings.opiRate}/m after it ends:
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <label htmlFor="rate-win-start" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              From
+            </label>
+            <input
+              id="rate-win-start"
+              name="rateWindowStart"
+              type="time"
+              value={winStartDraft}
+              onChange={(e) => {
+                setWinStartDraft(e.target.value);
+                setWinError('');
+              }}
+              className="input font-mono"
+              style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
+              required
+            />
+            <label htmlFor="rate-win-end" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              To
+            </label>
+            <input
+              id="rate-win-end"
+              name="rateWindowEnd"
+              type="time"
+              value={winEndDraft}
+              onChange={(e) => {
+                setWinEndDraft(e.target.value);
+                setWinError('');
+              }}
+              className="input font-mono"
+              style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
+              required
+            />
+            <label htmlFor="rate-win-tz" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              TZ
+            </label>
+            <select
+              id="rate-win-tz"
+              value={winZoneDraft}
+              onChange={(e) => {
+                setWinZoneDraft(e.target.value);
+                setWinError('');
+              }}
+              className="input font-mono"
+              style={{ width: '88px', padding: '0.32rem 0.45rem', fontSize: '0.78rem' }}
+            >
+              <option value="local">Local</option>
+              <option value="CST">CST</option>
+              <option value="EST">EST</option>
+            </select>
+            <label htmlFor="rate-win-val" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              $/min
+            </label>
+            <input
+              id="rate-win-val"
+              name="rateWindowRate"
+              type="number"
+              step="any"
+              min="0.01"
+              value={winRateDraft}
+              onChange={(e) => setWinRateDraft(e.target.value)}
+              className="input font-mono"
+              style={{ width: '84px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
+              required
+            />
+            <button type="submit" className="btn btn-primary" style={{ padding: '0.38rem 0.8rem', fontSize: '0.78rem' }}>
+              <Check size={13} /> Activate
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRateWindowForm(false)}
+              className="ghost-action"
+              style={{ padding: '0.32rem' }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.65rem',
+              flexWrap: 'wrap',
+              fontSize: '0.74rem',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <span>Billing rule:</span>
+              <button
+                type="button"
+                onClick={() => setWinRuleDraft('start')}
+                className={`preset-chip ${winRuleDraft === 'start' ? 'active' : ''}`}
+              >
+                Start-time (Full call)
+              </button>
+              <button
+                type="button"
+                onClick={() => setWinRuleDraft('split')}
+                className={`preset-chip ${winRuleDraft === 'split' ? 'active' : ''}`}
+              >
+                Split overlap
+              </button>
+            </div>
+
+            {winZoneDraft !== 'local' && resolvedWinStart && resolvedWinEnd && (
+              <span className="font-mono" style={{ color: '#38bdf8' }}>
+                Local time: {resolvedWinStart}–{resolvedWinEnd}
+              </span>
+            )}
+          </div>
+
+          {winError && (
+            <div style={{ fontSize: '0.75rem', color: '#f87171', fontWeight: 600 }}>{winError}</div>
+          )}
+        </form>
+      )}
+
+      {/* =====================================================================
+          ROW 1: HERO COCKPIT BENTO (Live Earnings + 4 KPI Tiles | SVG Shift Ring)
+         ===================================================================== */}
+      <div className="cockpit-hero-grid">
+        {/* LEFT HERO CARD: Live Earnings Cockpit + 4 Always-Visible KPI Bento Tiles */}
         <section
-          className="card"
+          className="card cockpit-hero-card"
           style={{
+            marginTop: 0,
             borderColor: isCallActive
               ? isActiveCallBoosted
-                ? 'rgba(245, 158, 11, 0.55)'
+                ? 'rgba(245, 158, 11, 0.58)'
                 : activeCallType === 'VRI'
-                  ? 'rgba(167, 139, 250, 0.5)'
-                  : 'rgba(34, 197, 94, 0.5)'
+                  ? 'rgba(167, 139, 250, 0.55)'
+                  : 'rgba(34, 197, 94, 0.55)'
               : verifyingCall
                 ? 'rgba(245, 158, 11, 0.45)'
                 : 'var(--border-subtle)',
           }}
         >
-          <div className="hero-split">
-            {/* Left: What you've earned today + Call controls */}
-            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.05rem' }}>
+          {/* Top metadata row */}
+          <div>
+            <div className="flex-between" style={{ marginBottom: '0.65rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span className="section-label">
+                {t.todayPrefix} · {todayDateLabel}
+              </span>
+              <span
+                className="font-mono"
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  color: isCallActive
+                    ? isActiveCallBoosted
+                      ? '#fbbf24'
+                      : '#4ade80'
+                    : 'var(--text-muted)',
+                  background: isCallActive
+                    ? isActiveCallBoosted
+                      ? 'rgba(245, 158, 11, 0.12)'
+                      : 'rgba(34, 197, 94, 0.12)'
+                    : 'var(--bg-well)',
+                  border: '1px solid var(--border-subtle)',
+                  padding: '0.18rem 0.55rem',
+                  borderRadius: '999px',
+                }}
+              >
+                {isCallActive
+                  ? `${isActiveCallBoosted ? '⚡ ' : ''}$${livePerHour.toFixed(2)}/h · +$${livePerSec.toFixed(4)}/s`
+                  : `$${(settings.opiRate * 60).toFixed(2)}/h base · +$${(settings.opiRate / 60).toFixed(4)}/s`}
+              </span>
+            </div>
+
+            {/* Giant Live Money + Primary Call Controls */}
+            <div
+              className="flex-between"
+              style={{ alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}
+            >
               <div>
-                <div className="flex-between" style={{ marginBottom: '0.8rem', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <span className="section-label">Today · {todayDateLabel}</span>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
-                    {isRateWindowLive && rateWindow ? (
-                      <div className="rate-window-live-pill font-mono">
-                        <Zap size={11} />
-                        <button
-                          type="button"
-                          onClick={openRateWindowEditor}
-                          title="Click to edit start/end time or surge rule"
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'inherit',
-                            cursor: 'pointer',
-                            fontFamily: 'inherit',
-                            fontSize: 'inherit',
-                            padding: 0,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
-                          <Pencil size={10} style={{ opacity: 0.78 }} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onExtendRateWindow?.(15)}
-                          className="rate-extend-btn"
-                          title="Extend boosted rate by 15 minutes"
-                        >
-                          +15m
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onExtendRateWindow?.(30)}
-                          className="rate-extend-btn"
-                          title="Extend boosted rate by 30 minutes"
-                        >
-                          +30m
-                        </button>
-                        <button
-                          type="button"
-                          onClick={onClearRateWindow}
-                          className="rate-extend-btn"
-                          title="End boosted rate window"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ) : rateWindowStatus === 'scheduled' && rateWindow ? (
-                      <div className="rate-window-sched-pill font-mono">
-                        <Timer size={11} />
-                        <button
-                          type="button"
-                          onClick={openRateWindowEditor}
-                          title="Click to edit scheduled surge hours"
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'inherit',
-                            cursor: 'pointer',
-                            fontFamily: 'inherit',
-                            fontSize: 'inherit',
-                            padding: 0,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          ${Number(rateWindow.rate).toFixed(2)}/m ({rateWindow.startTime}–{rateWindow.endTime})
-                          <Pencil size={10} style={{ opacity: 0.78 }} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={onClearRateWindow}
-                          className="rate-extend-btn"
-                          title="Remove scheduled rate window"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={onOpenSettings}
-                          className="ghost-action font-mono"
-                          style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                          title="Change your base OPI / VRI pay rate"
-                        >
-                          Edit Rate (${settings.opiRate}/m)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={openRateWindowEditor}
-                          className={`ghost-action ${showRateWindowForm ? 'active' : ''}`}
-                          style={{ fontSize: '0.75rem', padding: '0.26rem 0.55rem' }}
-                          title="Schedule temporary surge / boosted rate hours"
-                        >
-                          <Timer size={12} /> Surge Window
-                        </button>
-                      </>
-                    )}
+                <FintechMoney
+                  amount={totalEarnedToday}
+                  size="3.35rem"
+                  showThirdDigit={isCallActive}
+                />
+                {hasNetConfig && totalEarnedToday > 0 && (
+                  <div className="font-mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.28rem' }}>
+                    {t.netShort} ~${todayNetEstimate.toFixed(2)}
                   </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.85rem', flexWrap: 'wrap' }}>
-                  <FintechMoney amount={totalEarnedToday} size="3.15rem" />
-                  <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                    <strong style={{ color: 'var(--text-primary)' }}>{formatDurationCompact(totalSecondsToday)}</strong> of{' '}
-                    {snap.activeSimHoursLabel} worked
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    height: '7px',
-                    background: '#1e2736',
-                    borderRadius: '999px',
-                    overflow: 'hidden',
-                    marginTop: '0.9rem',
-                  }}
-                >
-                  <div
-                    className={isCallActive ? 'progress-bar-active' : ''}
-                    style={{
-                      height: '100%',
-                      width: `${effectiveDailyPct}%`,
-                      background: isActiveCallBoosted
-                        ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
-                        : 'linear-gradient(90deg, #16a34a, #4ade80)',
-                      borderRadius: '999px',
-                      transition: 'width 0.35s ease',
-                    }}
-                  />
-                </div>
+                )}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                 {isCallActive ? (
                   <>
                     <button
@@ -786,28 +1246,31 @@ export function PaycheckCommandView({
                             ? '#a78bfa'
                             : '#22c55e',
                         color: 'var(--text-primary)',
-                        fontSize: '0.82rem',
-                        padding: '0.46rem 0.8rem',
+                        fontSize: '0.86rem',
+                        padding: '0.48rem 0.82rem',
                       }}
                       title="Click to switch between OPI and VRI"
                     >
                       {activeCallType === 'VRI' ? <Video size={14} /> : <Mic size={14} />}
-                      {formatDurationHMS(durationSeconds)} · +${currentSessionEarnings.toFixed(2)}
-                      {isActiveCallBoosted ? ' ⚡' : ''}
+                      <span>
+                        {formatDurationHMS(durationSeconds)} · +${liveCallWhole}
+                        <span style={{ opacity: 0.58 }}>{liveCallThird}</span>
+                        {isActiveCallBoosted ? ' ⚡' : ''}
+                      </span>
                     </button>
                     <button
                       type="button"
                       onClick={onStopCall}
                       className="btn btn-danger"
-                      style={{ padding: '0.48rem 0.95rem', fontSize: '0.82rem' }}
+                      style={{ padding: '0.5rem 0.92rem', fontSize: '0.82rem' }}
                     >
-                      <PhoneOff size={14} /> End Call
+                      <PhoneOff size={14} /> {t.endCall}
                     </button>
                     <button
                       type="button"
                       onClick={onDiscardActiveCall}
                       className="ghost-action"
-                      style={{ padding: '0.42rem', color: '#f87171' }}
+                      style={{ padding: '0.44rem', color: '#f87171' }}
                       title="Discard accidental call"
                     >
                       <XCircle size={15} />
@@ -826,327 +1289,269 @@ export function PaycheckCommandView({
                     type="button"
                     onClick={() => onStartManualCall('OPI')}
                     className="btn btn-call"
-                    style={{ padding: '0.55rem 1.15rem', fontSize: '0.85rem' }}
+                    style={{ padding: '0.56rem 1.15rem', fontSize: '0.84rem' }}
                   >
-                    <Phone size={14} /> Start Manual Call
+                    <Phone size={14} /> {t.startManualCall}
                   </button>
                 )}
               </div>
             </div>
+          </div>
 
-            {/* Right: Dedicated Today Countdown + Active Goal Snapshot */}
-            <div className="hero-goal-box">
-              <div>
-                <span className="section-label" style={{ color: '#2dd4bf' }}>
-                  Left For Today&apos;s Shift
-                </span>
-                {remainingDollarsToday <= 0.005 && (snap.rawRemainingTodaySeconds || 0) <= 0 ? (
-                  <div
-                    className="font-mono"
-                    style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--color-primary-bright)', marginTop: '0.3rem' }}
-                  >
-                    ✓ Shift complete
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.28rem' }}>
-                    <span
-                      className="font-mono"
-                      style={{
-                        fontSize: '1.45rem',
-                        fontWeight: 800,
-                        color: isCallActive ? '#2dd4bf' : '#f8fafc',
-                        fontVariantNumeric: 'tabular-nums',
-                        lineHeight: 1.1,
-                      }}
-                    >
-                      {isCallActive
-                        ? formatDurationHMS(snap.rawRemainingTodaySeconds || 0)
-                        : snap.rawRemainingTodayHoursLabel || formatDurationCompact(snap.rawRemainingTodaySeconds || 0)}
-                    </span>
-                    <span className="font-mono" style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                      (${remainingDollarsToday.toFixed(2)} left)
-                    </span>
-                  </div>
-                )}
-              </div>
+          {/* 4 ALWAYS-VISIBLE KPI BENTO TILES */}
+          <div className="kpi-bento-grid">
+            {/* Tile 1: Talk Time */}
+            <div className="kpi-tile">
+              <span className="kpi-tile-label">
+                <Clock size={11} color="#2dd4bf" /> Talk Time
+              </span>
+              <span className="kpi-tile-val">{formatDurationCompact(totalSecondsToday)}</span>
+              <span className="kpi-tile-sub">of {snap.activeSimHoursLabel} {t.targetLabel}</span>
+            </div>
 
-              <div style={{ marginTop: '0.85rem', paddingTop: '0.8rem', borderTop: '1px solid var(--border-subtle)' }}>
-                {activeGoal ? (
-                  <>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                      <span className="section-label" style={{ color: 'var(--color-primary-bright)' }}>
-                        Currently Funding
-                      </span>
-                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {activeGoal.name}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.3rem', lineHeight: 1.45 }}>
-                      <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>
-                        ${activeGoal.remainingDollars.toFixed(2)}
-                      </strong>{' '}
-                      left · ~<strong style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(activeGoal.remainingTalkMins)}</strong> talk time
-                    </div>
-                    <div style={{ marginTop: '0.35rem', fontSize: '0.76rem' }}>
-                      {isCallActive ? (
-                        <span style={{ color: 'var(--color-primary-bright)', fontWeight: 600 }}>
-                          ● Live call adding <span className="font-mono">+${currentSessionEarnings.toFixed(2)}</span>
-                        </span>
-                      ) : activeGoal.finishesToday ? (
-                        <span style={{ color: '#2dd4bf', fontWeight: 600 }}>
-                          Finishes today when you complete your shift
-                        </span>
-                      ) : activeGoal.willUnlock && activeGoal.unlockLabel ? (
-                        <span style={{ color: '#38bdf8', fontWeight: 600 }}>
-                          Covered by {activeGoal.unlockLabel} at {snap.activeSimHoursLabel}/day
-                        </span>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>
-                          Needs <strong style={{ color: 'var(--text-primary)' }}>${activeGoal.shortfallFromPlan.toFixed(0)} more</strong> under current plan
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <span className="section-label" style={{ color: 'var(--color-primary-bright)' }}>
-                      Cycle Goal Progress
-                    </span>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '0.28rem' }}>
-                      {mainGoalRemainingDollars <= 0
-                        ? `$${Math.round(mainGoal)} goal reached!`
-                        : `$${mainGoalRemainingDollars.toFixed(2)} to hit $${Math.round(mainGoal)}`}
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                      {mainGoalRemainingDollars <= 0
-                        ? 'Every minute now adds surplus.'
-                        : `~${formatHoursMinutes(mainGoalRemainingMins)} of talk time left this cycle.`}
-                    </div>
-                  </>
-                )}
-              </div>
+            {/* Tile 2: Real $/hr */}
+            <div className="kpi-tile">
+              <span className="kpi-tile-label">
+                <DollarSign size={11} color="#4ade80" /> {todayAnalytics.realPerHr !== null ? t.realPerHr : t.talkPerHr}
+              </span>
+              <span className="kpi-tile-val" style={{ color: '#4ade80' }}>
+                ${(todayAnalytics.realPerHr !== null ? todayAnalytics.realPerHr : todayAnalytics.talkPerHr).toFixed(2)}
+                <span style={{ fontSize: '0.68em', opacity: 0.75 }}>/h</span>
+              </span>
+              <span className="kpi-tile-sub">
+                {todayAnalytics.realPerHr !== null
+                  ? `talk $${todayAnalytics.talkPerHr.toFixed(2)}/h`
+                  : 'base rate'}
+              </span>
+            </div>
+
+            {/* Tile 3: Utilization % */}
+            <div className="kpi-tile">
+              <span className="kpi-tile-label">
+                <Activity size={11} color="#38bdf8" /> {t.utilization}
+              </span>
+              <span
+                className="kpi-tile-val"
+                style={{
+                  color:
+                    todayAnalytics.utilPct === null
+                      ? 'var(--text-muted)'
+                      : todayAnalytics.utilPct >= 50
+                        ? '#4ade80'
+                        : '#38bdf8',
+                }}
+              >
+                {todayAnalytics.utilPct !== null ? `${todayAnalytics.utilPct}%` : '—'}
+              </span>
+              <span className="kpi-tile-sub">
+                {onlineShiftSeconds >= 60
+                  ? `${formatDurationCompact(onlineShiftSeconds)} online`
+                  : 'click Start Shift'}
+              </span>
+            </div>
+
+            {/* Tile 4: Calls Today */}
+            <div className="kpi-tile">
+              <span className="kpi-tile-label">
+                <PhoneCall size={11} color="#a78bfa" /> {t.callsLabel}
+              </span>
+              <span className="kpi-tile-val">{todayAnalytics.count}</span>
+              <span className="kpi-tile-sub">
+                {todayAnalytics.count > 0
+                  ? `${t.avgLabel} ${todayAnalytics.avgMin}m · ${todayAnalytics.opiPct}% OPI`
+                  : 'no calls yet'}
+              </span>
             </div>
           </div>
 
-          {/* Dedicated Interpreter Tools Dock: Floating Timer + Hands-Free Auto-Sensor */}
-          <div className="tools-dock">
-            <div className={`tool-tile ${isBuddyOpen ? 'active' : ''}`}>
-              <div className="tool-tile-left">
-                <div className="tool-tile-icon">
-                  <PictureInPicture2 size={16} />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Floating Mini-Timer
-                  </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                    Stays on top of your portal while you interpret
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenBuddy}
-                className={isBuddyOpen ? 'btn btn-ghost' : 'btn btn-primary'}
-                style={{ padding: '0.36rem 0.72rem', fontSize: '0.75rem', flexShrink: 0 }}
-              >
-                {isBuddyOpen ? 'Close Pop-out' : 'Pop Out'}
-              </button>
+          {/* Portal Reconciliation Callout (when Surge > 0) */}
+          {todaySurgeBonusDollars >= 0.01 && (
+            <div
+              className="font-mono"
+              style={{
+                padding: '0.45rem 0.75rem',
+                borderRadius: '8px',
+                background: 'rgba(245, 158, 11, 0.09)',
+                border: '1px solid rgba(245, 158, 11, 0.28)',
+                fontSize: '0.73rem',
+                color: '#fde68a',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <Zap size={12} color="#fbbf24" />
+              <span>
+                {t.portalReconcileBase} <strong>~${todayPortalBaseEstimate.toFixed(2)}</strong>{' '}
+                {t.portalReconcileSurge} <strong>+${todaySurgeBonusDollars.toFixed(2)}</strong>
+              </span>
             </div>
+          )}
 
-            <div className={`tool-tile ${bridgeConnected && isAutoArmed ? 'active' : ''}`}>
-              <div className="tool-tile-left">
-                <div className="tool-tile-icon">
-                  <Cpu size={16} />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: '0.82rem',
-                      fontWeight: 700,
-                      color: 'var(--text-primary)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                    }}
-                  >
-                    {bridgeConnected && (
-                      <span className={`status-dot ${isAutoArmed ? 'green' : 'amber'}`} />
-                    )}
-                    {bridgeConnected
-                      ? isAutoArmed
-                        ? 'Auto-Sensor Active'
-                        : 'Auto-Sensor Paused'
-                      : 'Hands-Free Auto-Sensor'}
-                  </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                    {bridgeConnected
-                      ? 'Starts & stops OPI/VRI calls automatically from your portal'
-                      : 'Free Edge extension tracks OPI & VRI calls automatically'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenAutoModal}
-                className={bridgeConnected ? 'btn btn-ghost' : 'btn btn-primary'}
-                style={{ padding: '0.36rem 0.72rem', fontSize: '0.75rem', flexShrink: 0 }}
-              >
-                {bridgeConnected ? 'Manage' : 'Install Free'}
-              </button>
-            </div>
-          </div>
-
-          {/* Inline Scheduled Rate Window Popover */}
-          {showRateWindowForm && (
-            <form onSubmit={saveRateWindow} className="rate-window-form">
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                <strong style={{ color: '#fbbf24' }}>Temporary Rate Window</strong> — auto-resets to ${settings.opiRate}/m after it ends:
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                <label htmlFor="rate-win-start" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  From
-                </label>
-                <input
-                  id="rate-win-start"
-                  name="rateWindowStart"
-                  type="time"
-                  value={winStartDraft}
-                  onChange={(e) => {
-                    setWinStartDraft(e.target.value);
-                    setWinError('');
-                  }}
-                  className="input font-mono"
-                  style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
-                  required
-                />
-                <label htmlFor="rate-win-end" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  To
-                </label>
-                <input
-                  id="rate-win-end"
-                  name="rateWindowEnd"
-                  type="time"
-                  value={winEndDraft}
-                  onChange={(e) => {
-                    setWinEndDraft(e.target.value);
-                    setWinError('');
-                  }}
-                  className="input font-mono"
-                  style={{ width: '116px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
-                  required
-                />
-                <label htmlFor="rate-win-tz" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  TZ
-                </label>
-                <select
-                  id="rate-win-tz"
-                  value={winZoneDraft}
-                  onChange={(e) => {
-                    setWinZoneDraft(e.target.value);
-                    setWinError('');
-                  }}
-                  className="input font-mono"
-                  style={{ width: '88px', padding: '0.32rem 0.45rem', fontSize: '0.78rem' }}
-                >
-                  <option value="local">Local</option>
-                  <option value="CST">CST</option>
-                  <option value="EST">EST</option>
-                </select>
-                <label htmlFor="rate-win-val" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  $/min
-                </label>
-                <input
-                  id="rate-win-val"
-                  name="rateWindowRate"
-                  type="number"
-                  step="any"
-                  min="0.01"
-                  value={winRateDraft}
-                  onChange={(e) => setWinRateDraft(e.target.value)}
-                  className="input font-mono"
-                  style={{ width: '84px', padding: '0.32rem 0.5rem', fontSize: '0.82rem' }}
-                  required
-                />
-                <button type="submit" className="btn btn-primary" style={{ padding: '0.38rem 0.8rem', fontSize: '0.78rem' }}>
-                  <Check size={13} /> Activate
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowRateWindowForm(false)}
-                  className="ghost-action"
-                  style={{ padding: '0.32rem' }}
-                >
-                  <X size={14} />
-                </button>
-              </div>
-
+          {/* Gentle Wellbeing Break Nudge */}
+          {!dismissedBreakNudge &&
+            ((isCallActive && durationSeconds >= 3600) ||
+              (!isCallActive && totalSecondsToday >= 10800)) && (
               <div
                 style={{
+                  padding: '0.45rem 0.75rem',
+                  borderRadius: '8px',
+                  background: 'rgba(45, 212, 191, 0.09)',
+                  border: '1px solid rgba(45, 212, 191, 0.28)',
+                  fontSize: '0.74rem',
+                  color: '#99f6e4',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: '0.65rem',
-                  flexWrap: 'wrap',
-                  fontSize: '0.74rem',
-                  color: 'var(--text-muted)',
+                  gap: '0.5rem',
                 }}
               >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                  <span>Billing rule:</span>
-                  <button
-                    type="button"
-                    onClick={() => setWinRuleDraft('start')}
-                    className={`preset-chip ${winRuleDraft === 'start' ? 'active' : ''}`}
-                    title="Calls started inside the window earn surge for 100% of their duration"
-                  >
-                    Start-time (Full call)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWinRuleDraft('split')}
-                    className={`preset-chip ${winRuleDraft === 'split' ? 'active' : ''}`}
-                    title="Only minutes overlapping the window earn surge"
-                  >
-                    Split overlap
-                  </button>
-                </div>
-
-                {winZoneDraft !== 'local' && resolvedWinStart && resolvedWinEnd && (
-                  <span className="font-mono" style={{ color: '#38bdf8' }}>
-                    Local time: {resolvedWinStart}–{resolvedWinEnd}
-                  </span>
-                )}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Coffee size={13} />
+                  {isCallActive && durationSeconds >= 3600
+                    ? t.breakNudgeLongCall
+                    : t.breakNudgeShift}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDismissedBreakNudge(true)}
+                  style={{ background: 'none', border: 'none', color: '#99f6e4', cursor: 'pointer', padding: '0.1rem' }}
+                  aria-label="Dismiss break reminder"
+                >
+                  ✕
+                </button>
               </div>
+            )}
+        </section>
 
-              {winError && (
-                <div style={{ fontSize: '0.75rem', color: '#f87171', fontWeight: 600 }}>
-                  {winError}
+        {/* RIGHT HERO CARD: Circular SVG Shift Ring + ETA + Waiting + Active Goal */}
+        <section className="card ring-gauge-card" style={{ marginTop: 0 }}>
+          <div className="ring-gauge-top">
+            <ShiftProgressRing
+              pct={effectiveDailyPct}
+              isSurge={isActiveCallBoosted}
+              isCallActive={isCallActive}
+              speedLabel={
+                isCallActive
+                  ? `${isActiveCallBoosted ? '⚡' : ''}$${livePerHour.toFixed(2)}/h`
+                  : `$${(settings.opiRate * 60).toFixed(2)}/h`
+              }
+            />
+
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <span className="section-label" style={{ color: '#2dd4bf' }}>
+                {t.talkTimeLeftToday}
+              </span>
+
+              {remainingDollarsToday <= 0.005 && (snap.rawRemainingTodaySeconds || 0) <= 0 ? (
+                <div
+                  className="font-mono"
+                  style={{ fontSize: '1.25rem', fontWeight: 800, color: '#4ade80', marginTop: '0.3rem' }}
+                >
+                  {t.shiftComplete}
+                </div>
+              ) : (
+                <>
+                  <div
+                    className="font-mono"
+                    style={{
+                      fontSize: '1.65rem',
+                      fontWeight: 800,
+                      color: isCallActive ? '#2dd4bf' : 'var(--text-primary)',
+                      lineHeight: 1.08,
+                      marginTop: '0.28rem',
+                    }}
+                  >
+                    {isCallActive
+                      ? formatDurationHMS(snap.rawRemainingTodaySeconds || 0)
+                      : snap.rawRemainingTodayHoursLabel || formatDurationCompact(snap.rawRemainingTodaySeconds || 0)}
+                  </div>
+                  <div className="font-mono" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.22rem' }}>
+                    ${remainingDollarsToday.toFixed(2)} {t.leftParen} of ${dailyGoalDollars.toFixed(2)}
+                  </div>
+                  {todayAnalytics.etaFinishLabel && (
+                    <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '0.26rem' }}>
+                      {t.estFinishAt} <strong style={{ color: '#e2e8f0' }}>~{todayAnalytics.etaFinishLabel}</strong>{' '}
+                      ({todayAnalytics.utilPct}% {t.utilShort})
+                    </div>
+                  )}
+                </>
+              )}
+
+              {isShiftOnline && !isCallActive && waitingSeconds >= 10 && (
+                <div
+                  className="font-mono"
+                  style={{
+                    marginTop: '0.45rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontSize: '0.71rem',
+                    fontWeight: 600,
+                    color: '#38bdf8',
+                    background: 'rgba(56, 189, 248, 0.12)',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    padding: '0.16rem 0.5rem',
+                    borderRadius: '999px',
+                  }}
+                >
+                  <span className="status-dot" style={{ background: '#38bdf8' }} />
+                  {t.waitingNow} {formatDurationCompact(waitingSeconds)}
                 </div>
               )}
-            </form>
-          )}
+            </div>
+          </div>
 
-          {/* Inline Sync with Propio Portal Popover (Card 1) */}
-          {syncPanelLocation === 'card1' && renderSyncPortalForm()}
+          {/* Compact Currently Funding Strip */}
+          <div style={{ paddingTop: '0.8rem', borderTop: '1px solid var(--border-subtle)' }}>
+            {activeGoal ? (
+              <>
+                <div className="flex-between" style={{ gap: '0.5rem' }}>
+                  <span className="section-label" style={{ color: '#4ade80' }}>
+                    {t.currentlyFunding}
+                  </span>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    {activeGoal.name}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.79rem', color: 'var(--text-secondary)', marginTop: '0.28rem' }}>
+                  <strong className="font-mono" style={{ color: 'var(--text-primary)' }}>
+                    ${activeGoal.remainingDollars.toFixed(2)}
+                  </strong>{' '}
+                  left · ~<strong style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(activeGoal.remainingTalkMins)}</strong> talk
+                  {activeGoal.finishesToday ? (
+                    <span style={{ color: '#2dd4bf', fontWeight: 600 }}> · finishes today</span>
+                  ) : activeGoal.willUnlock && activeGoal.unlockLabel ? (
+                    <span style={{ color: '#38bdf8', fontWeight: 600 }}> · {activeGoal.unlockLabel}</span>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="section-label" style={{ color: '#4ade80' }}>
+                  {t.cycleGoalProgress}
+                </span>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.25rem' }}>
+                  {mainGoalRemainingDollars <= 0
+                    ? `$${Math.round(mainGoal)} goal reached!`
+                    : `$${mainGoalRemainingDollars.toFixed(2)} left · ~${formatHoursMinutes(mainGoalRemainingMins)} talk`}
+                </div>
+              </>
+            )}
+          </div>
         </section>
       </div>
 
-      {/* =========================================================
-          ZONE 02: PAYCHECK PACE PLANNER
-         ========================================================= */}
-      <div className="zone-block">
-        <div className="zone-header">
-          <span className="zone-step">02</span>
-          <div className="zone-title-wrap">
-            <h2 className="zone-title">Paycheck Pace Planner</h2>
-          </div>
-        </div>
-
-        <section className="card">
-          {/* Row 1: Cycle Period + 14-Day / Monthly Switch */}
-          <div className="flex-between" style={{ marginBottom: '1.1rem', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+      {/* =====================================================================
+          ROW 2: PAYCHECK CYCLE + VISUAL 14-DAY CHART  |  GOALS SIDE-BY-SIDE
+         ===================================================================== */}
+      <div className="mid-bento-grid">
+        {/* LEFT: Paycheck Cycle + Always-Visible 14-Day Bar Chart */}
+        <section className="card" style={{ marginTop: 0 }}>
+          {/* Header Row: Cycle Dates + Payday + 14-Day / Monthly Switch */}
+          <div className="flex-between" style={{ marginBottom: '0.95rem', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={openScheduleEditor}
@@ -1155,13 +1560,12 @@ export function PaycheckCommandView({
               >
                 <Calendar size={12} />
                 <span>{snap.periodLabel}</span>
-                <span style={{ opacity: 0.72, fontSize: '0.72rem' }}>· Change</span>
               </button>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                ·{' '}
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                 {snap.calendarDaysRemainingAfterToday > 0
-                  ? `${snap.calendarDaysRemainingAfterToday} days left`
-                  : 'Final day'}
+                  ? `${snap.calendarDaysRemainingAfterToday} ${t.daysLeft}`
+                  : t.finalDay}
+                {snap.paydayLabel ? ` · ${t.paydayEst} ~${snap.paydayLabel}` : ''}
               </span>
             </div>
 
@@ -1200,9 +1604,6 @@ export function PaycheckCommandView({
                   <X size={14} />
                 </button>
               </div>
-              <p style={{ margin: '0 0 0.75rem', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                Pick the start date of your current 14-day pay cycle. Both <strong>14-Day</strong> and <strong>2-Cycle Monthly</strong> views roll forward automatically from this date.
-              </p>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                 <label htmlFor="cycle-start-date" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                   Cycle starts:
@@ -1218,7 +1619,7 @@ export function PaycheckCommandView({
                   required
                 />
                 <button type="submit" className="btn btn-primary" style={{ padding: '0.38rem 0.85rem', fontSize: '0.78rem' }}>
-                  <Check size={13} /> Save Schedule
+                  <Check size={13} /> Save
                 </button>
                 <button
                   type="button"
@@ -1229,55 +1630,59 @@ export function PaycheckCommandView({
                   className="ghost-action"
                   style={{ fontSize: '0.75rem', padding: '0.32rem 0.6rem' }}
                 >
-                  Reset Default
+                  Reset
                 </button>
               </div>
               {previewScheduleObj && (
-                <div className="font-mono" style={{ marginTop: '0.7rem', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                <div className="font-mono" style={{ marginTop: '0.65rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                   14-Day: <strong style={{ color: 'var(--text-primary)' }}>{formatDate(previewScheduleObj.bw.start)} – {formatDate(previewScheduleObj.bw.end)}</strong>
                   {' · '}
-                  2-Cycle Month: <strong style={{ color: '#38bdf8' }}>{formatDate(previewScheduleObj.tc.start)} – {formatDate(previewScheduleObj.tc.end)}</strong>
+                  Monthly: <strong style={{ color: '#38bdf8' }}>{formatDate(previewScheduleObj.tc.start)} – {formatDate(previewScheduleObj.tc.end)}</strong>
                 </div>
               )}
             </form>
           )}
 
-          {/* Inline Sync with Propio Portal Popover (Card 2) */}
           {syncPanelLocation === 'card2' && (
             <div style={{ marginBottom: '1rem' }}>{renderSyncPortalForm()}</div>
           )}
 
-          {/* Headline: Directly Syncable Cycle Total Earned + Directly Editable $Goal */}
+          {/* Headline: Earned / Goal + Verdict Pill */}
           <div
             id="paycheck-goal-anchor"
             className="flex-between"
-            style={{ alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.1rem' }}
+            style={{ alignItems: 'flex-end', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '1rem' }}
           >
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '1.1rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.85rem', flexWrap: 'wrap' }}>
               <div className="editable-field-group">
-                <span className="editable-field-hint">Earned this cycle</span>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                  <FintechMoney amount={snap.periodEarnedSoFar} size="2.3rem" />
+                <span className="editable-field-hint">{t.earnedThisCycle}</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <FintechMoney amount={snap.periodEarnedSoFar} size="2.15rem" />
                   <button
                     type="button"
                     onClick={() => openSyncPanel('card2')}
                     className="inline-action-btn emerald"
-                    title="Enter your current portal balance and today's hours"
+                    title="Enter your current portal balance"
                   >
-                    <RefreshCw size={12} /> Update Balance
+                    <RefreshCw size={11} /> {t.updateBalance}
                   </button>
                 </div>
+                {hasNetConfig && snap.periodEarnedSoFar > 0 && (
+                  <span className="font-mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.16rem' }}>
+                    {t.netShort} ~${cycleNetEstimate.toFixed(2)}
+                  </span>
+                )}
               </div>
 
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', paddingBottom: '0.45rem' }}>
-                of
+              <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)', paddingBottom: '0.38rem' }}>
+                /
               </span>
 
               <div className="editable-field-group">
-                <span className="editable-field-hint">Paycheck goal</span>
+                <span className="editable-field-hint">{t.paycheckGoal}</span>
                 {editingMainGoal ? (
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                    <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: '1.05rem' }}>$</span>
+                    <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>$</span>
                     <input
                       id="main-goal-input"
                       name="mainGoal"
@@ -1293,7 +1698,7 @@ export function PaycheckCommandView({
                         if (e.key === 'Escape') setEditingMainGoal(false);
                       }}
                       className="input font-mono"
-                      style={{ width: '96px', padding: '0.26rem 0.5rem', fontSize: '1.05rem', fontWeight: 700 }}
+                      style={{ width: '90px', padding: '0.24rem 0.45rem', fontSize: '1rem', fontWeight: 700 }}
                     />
                     <button
                       type="button"
@@ -1302,16 +1707,16 @@ export function PaycheckCommandView({
                         commitMainGoal();
                       }}
                       className="btn btn-primary"
-                      style={{ padding: '0.32rem 0.55rem' }}
+                      style={{ padding: '0.28rem 0.5rem' }}
                     >
-                      <Check size={13} />
+                      <Check size={12} />
                     </button>
                   </div>
                 ) : (
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
                     <span
                       className="font-mono"
-                      style={{ fontSize: '1.7rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.1 }}
+                      style={{ fontSize: '1.55rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.1 }}
                     >
                       ${Math.round(mainGoal)}
                     </span>
@@ -1322,357 +1727,415 @@ export function PaycheckCommandView({
                         setEditingMainGoal(true);
                       }}
                       className="inline-action-btn sky"
-                      title="Change your paycheck goal amount"
+                      title="Change paycheck goal"
                     >
-                      <Pencil size={11} /> Edit Goal
+                      <Pencil size={10} /> {t.editGoal}
                     </button>
                   </div>
+                )}
+                {hasNetConfig && mainGoal > 0 && (
+                  <span className="font-mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.16rem' }}>
+                    {t.netShort} ~${goalNetEstimate.toFixed(0)}
+                  </span>
                 )}
               </div>
             </div>
 
-            {/* Single Unmistakable Outcome Pill */}
             <div>
               {snap.goalHit.alreadyHit ? (
                 <span className="verdict-pill success">
                   <Check size={13} /> Goal reached (+${(snap.periodEarnedSoFar - mainGoal).toFixed(0)})
                 </span>
               ) : !snap.canReachGoalCapacity ? (
-                <span className="verdict-pill warn">
-                  No workdays enabled
-                </span>
+                <span className="verdict-pill warn">No workdays enabled</span>
               ) : snap.goalHit.reached ? (
                 <span className="verdict-pill success">
-                  <Check size={13} /> Hits ${Math.round(mainGoal)} on {snap.goalHit.label}
-                  {snap.goalHit.buffer >= 5 ? ` (+$${snap.goalHit.buffer.toFixed(0)})` : ''}
+                  <Check size={13} /> {t.hitsOn} ${Math.round(mainGoal)} {t.onDate} {snap.goalHit.label}
+                  {snap.goalHit.buffer >= 5 ? ` (+~$${snap.goalHit.buffer.toFixed(0)})` : ''}
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={onEnableAutoFit}
                   className="verdict-pill warn"
-                  title="Click to automatically calculate the exact daily hours needed to hit your goal"
+                  title="Auto-calculate daily hours needed to reach your goal"
                 >
-                  ${snap.goalHit.shortfall.toFixed(0)} short
-                  {snap.exactHoursPerDayToHitGoal > 0
-                    ? ` · Need ${snap.hoursPerDayLabel}/day`
-                    : ''}
+                  ~${snap.goalHit.shortfall.toFixed(0)} {t.shortOnPlan}
+                  {snap.exactHoursPerDayToHitGoal > 0 ? ` · ${t.needPerDay} ${snap.hoursPerDayLabel}/day` : ''}
                 </button>
               )}
             </div>
           </div>
 
-          {/* 3-SEGMENT GOAL RUNWAY BAR (Distinct Emerald Earned | Sky Rest-of-Today | Striped Slate Future) */}
-          <div style={{ marginBottom: '0.95rem' }}>
+          {/* ALWAYS-VISIBLE 14-DAY / 28-DAY CYCLE BAR CHART WITH DASHED DAILY TARGET LINE */}
+          <div className="cycle-chart-box">
+            <div className="flex-between" style={{ marginBottom: '0.45rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span className="section-label">{t.dailyChartTitle}</span>
+              <div className="font-mono" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                {snap.avgPerWorkedDay > 0 && (
+                  <span>
+                    {t.avgPerDay}: <strong style={{ color: 'var(--text-primary)' }}>${snap.avgPerWorkedDay.toFixed(2)}</strong>
+                  </span>
+                )}
+                {snap.activeDaysWorked > 0 && (
+                  <span>
+                    {snap.activeDaysWorked}d · {formatDurationCompact(snap.periodTalkSecondsSoFar)}
+                  </span>
+                )}
+                {snap.prevCycleDeltaPct !== null && (
+                  <span style={{ color: snap.prevCycleDeltaPct >= 0 ? '#4ade80' : '#fbbf24', fontWeight: 700 }}>
+                    {snap.prevCycleDeltaPct >= 0 ? '+' : ''}
+                    {snap.prevCycleDeltaPct}% {t.vsPrevCycle}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div
+              className="cycle-chart-plot"
+              style={{
+                gridTemplateColumns: `repeat(${snap.dayBars.length}, minmax(0, 1fr))`,
+                gap: snap.dayBars.length > 16 ? '3px' : '6px',
+              }}
+            >
+              {targetLineBottomPct !== null && (
+                <div
+                  className="cycle-target-line"
+                  style={{ bottom: `calc(16px + ${(targetLineBottomPct / 100) * 84}px)` }}
+                >
+                  <span className="cycle-target-tag">~${snap.perDayDollars.toFixed(0)}/d</span>
+                </div>
+              )}
+
+              {snap.dayBars.map((bar) => {
+                const barHeightPx =
+                  chartMaxVal > 0 && bar.earnings > 0
+                    ? Math.max(6, Math.round((bar.earnings / chartMaxVal) * 84))
+                    : 3;
+                const hitTarget = bar.earnings >= snap.perDayDollars && snap.perDayDollars > 0;
+                const tip = bar.isFuture
+                  ? `${bar.shortDateWithDay} (upcoming)`
+                  : `${bar.shortDateWithDay}: $${bar.earnings.toFixed(2)} · ${formatDurationCompact(bar.seconds)} · ${bar.callsCount} calls`;
+                return (
+                  <div key={bar.date} className="cycle-bar-col" title={tip}>
+                    {bar.earnings > 0 && snap.dayBars.length <= 15 && (
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '0.58rem',
+                          color: bar.isToday ? '#4ade80' : 'var(--text-muted)',
+                          lineHeight: 1,
+                        }}
+                      >
+                        ${Math.round(bar.earnings)}
+                      </span>
+                    )}
+                    <div
+                      className="cycle-bar-pill"
+                      style={{
+                        height: `${barHeightPx}px`,
+                        background: bar.isToday
+                          ? 'linear-gradient(180deg, #4ade80, #16a34a)'
+                          : bar.isFuture
+                            ? 'rgba(148, 163, 184, 0.14)'
+                            : hitTarget
+                              ? 'linear-gradient(180deg, #34d399, #059669)'
+                              : bar.earnings > 0
+                                ? 'rgba(56, 189, 248, 0.75)'
+                                : 'rgba(148, 163, 184, 0.12)',
+                        boxShadow: bar.isToday ? '0 0 12px rgba(74, 222, 128, 0.35)' : 'none',
+                      }}
+                    />
+                    <span
+                      className="font-mono"
+                      style={{
+                        fontSize: '0.62rem',
+                        fontWeight: bar.isToday ? 700 : 500,
+                        color: bar.isToday ? '#4ade80' : 'var(--text-muted)',
+                        lineHeight: 1,
+                      }}
+                    >
+                      {bar.dayNum}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3-SEGMENT GOAL RUNWAY BAR + LEGEND + PACE TRIGGER */}
+          <div>
             <div
               className="flex-between font-mono"
-              style={{ marginBottom: '0.45rem', fontSize: '0.78rem', gap: '0.5rem', flexWrap: 'wrap' }}
+              style={{ marginBottom: '0.4rem', fontSize: '0.75rem', gap: '0.5rem', flexWrap: 'wrap' }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <strong style={{ color: 'var(--color-primary-bright)' }}>
-                  {Math.round(snap.earnedGoalPct)}% earned
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <strong style={{ color: '#4ade80' }}>
+                  {Math.round(snap.earnedGoalPct)}% {t.earnedPct}
                 </strong>
                 {todayBarPct > 0.3 && (
                   <span style={{ color: '#38bdf8' }}>
-                    → {Math.round(snap.withTodayGoalPct)}% after today
+                    → {Math.round(snap.withTodayGoalPct)}% {t.afterToday}
                   </span>
                 )}
               </div>
               <span style={{ color: mainGoalRemainingDollars <= 0 ? '#4ade80' : 'var(--text-secondary)' }}>
                 {mainGoalRemainingDollars <= 0
-                  ? '100% · Goal hit ✓'
-                  : `$${mainGoalRemainingDollars.toFixed(2)} left to goal`}
+                  ? t.goalHit
+                  : `$${mainGoalRemainingDollars.toFixed(2)} ${t.leftToGoal}`}
               </span>
             </div>
 
-            <div className="goal-runway-track">
-              {earnedBarPct > 0 && (
-                <div
-                  className="goal-runway-earned"
-                  style={{
-                    width: `${earnedBarPct}%`,
-                    borderRadius: todayBarPct <= 0 && futureBarPct <= 0 ? '999px' : undefined,
-                  }}
-                  title={`Earned: $${snap.periodEarnedSoFar.toFixed(2)} (${Math.round(snap.earnedGoalPct)}%)`}
-                />
-              )}
-              {todayBarPct > 0 && (
-                <div
-                  className="goal-runway-today"
-                  style={{
-                    width: `${todayBarPct}%`,
-                    borderRadius:
-                      earnedBarPct <= 0 && futureBarPct <= 0
-                        ? '999px'
-                        : earnedBarPct <= 0
-                          ? '999px 4px 4px 999px'
-                          : futureBarPct <= 0
-                            ? '4px 999px 999px 4px'
-                            : '4px',
-                  }}
-                  title={`Rest of today: +$${snap.restOfTodayDollars.toFixed(2)}`}
-                />
-              )}
-              {futureBarPct > 0 && (
-                <div
-                  className="goal-runway-planned"
-                  style={{
-                    width: `${futureBarPct}%`,
-                    borderRadius: earnedBarPct <= 0 && todayBarPct <= 0 ? '999px' : undefined,
-                  }}
-                  title={`Future planned days: +$${snap.futureDaysDollars.toFixed(2)}`}
-                />
-              )}
+            <div className="goal-runway-track" style={{ position: 'relative', overflow: 'visible' }}>
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  borderRadius: '999px',
+                  overflow: 'hidden',
+                }}
+              >
+                {earnedBarPct > 0 && (
+                  <div
+                    className="goal-runway-earned"
+                    style={{
+                      width: `${earnedBarPct}%`,
+                      borderRadius: todayBarPct <= 0 && futureBarPct <= 0 ? '999px' : undefined,
+                    }}
+                  />
+                )}
+                {todayBarPct > 0 && (
+                  <div
+                    className="goal-runway-today"
+                    style={{
+                      width: `${todayBarPct}%`,
+                      borderRadius:
+                        earnedBarPct <= 0 && futureBarPct <= 0
+                          ? '999px'
+                          : earnedBarPct <= 0
+                            ? '999px 4px 4px 999px'
+                            : futureBarPct <= 0
+                              ? '4px 999px 999px 4px'
+                              : '4px',
+                    }}
+                  />
+                )}
+                {futureBarPct > 0 && (
+                  <div
+                    className="goal-runway-planned"
+                    style={{
+                      width: `${futureBarPct}%`,
+                      borderRadius: earnedBarPct <= 0 && todayBarPct <= 0 ? '999px' : undefined,
+                    }}
+                  />
+                )}
+              </div>
+
+              {/* Subtle GPS-style Goal Milestone Exit Pins along the cycle route */}
+              {mainGoal > 0 &&
+                snap.goalMilestones.map((g) => {
+                  const pct = (Number(g.targetCumulative || 0) / mainGoal) * 100;
+                  if (pct <= 2 || pct >= 99) return null;
+                  return (
+                    <span
+                      key={g.id}
+                      className={`runway-milestone-pin ${g.isFunded ? 'funded' : ''}`}
+                      style={{ left: `${pct}%` }}
+                      title={`${g.name}: $${Math.round(g.targetCumulative)} cumulative (${g.isFunded ? 'Covered ✓' : `$${g.remainingDollars.toFixed(2)} left`})`}
+                    />
+                  );
+                })}
             </div>
 
-            {/* Row 4: Single Unified Legend + Adjust Pace Trigger */}
             <div
               className="flex-between"
-              style={{ marginTop: '0.8rem', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}
+              style={{ marginTop: '0.72rem', gap: '0.55rem', flexWrap: 'wrap', alignItems: 'center' }}
             >
-              <div className="equation-strip" style={{ marginTop: 0 }}>
+              <div className="equation-strip" style={{ marginTop: 0, fontSize: '0.74rem' }}>
                 <span className="equation-item">
                   <span className="equation-dot" style={{ background: '#22c55e' }} />
-                  <strong className="font-mono" style={{ color: 'var(--color-primary-bright)' }}>
-                    ${snap.periodEarnedSoFar.toFixed(0)}
-                  </strong>{' '}
-                  earned
+                  <strong className="font-mono" style={{ color: '#4ade80' }}>
+                    ${snap.periodEarnedSoFar.toFixed(2)}
+                  </strong>
                 </span>
-
                 <span className="equation-op">·</span>
-
                 <span className="equation-item" style={{ opacity: snap.includeRestOfToday ? 1 : 0.5 }}>
                   <span className="equation-dot" style={{ background: '#38bdf8' }} />
-                  <strong className="font-mono" style={{ color: snap.includeRestOfToday ? '#38bdf8' : 'var(--text-muted)' }}>
-                    +${snap.restOfTodayDollars.toFixed(0)}
+                  <strong className="font-mono" style={{ color: '#38bdf8' }}>
+                    +~${snap.restOfTodayDollars.toFixed(0)}
                   </strong>{' '}
-                  {snap.includeRestOfToday ? 'today' : 'today off'}
+                  today
                 </span>
-
                 <span className="equation-op">·</span>
-
                 <span className="equation-item">
                   <span className="equation-dot" style={{ background: '#94a3b8' }} />
                   <strong className="font-mono" style={{ color: 'var(--text-secondary)' }}>
-                    +${snap.futureDaysDollars.toFixed(0)}
+                    +~${snap.futureDaysDollars.toFixed(0)}
                   </strong>{' '}
-                  future ({snap.activePlannedDays}d × {snap.activeSimHoursLabel})
+                  ({snap.activePlannedDays}d × {snap.activeSimHoursLabel})
                 </span>
-
                 {isAutoFitGoal && !snap.isAutoFitCapped && (
                   <span className="goal-badge funded">Auto-Fit</span>
                 )}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                {!snap.goalHit.alreadyHit &&
-                  !isAutoFitGoal &&
-                  snap.canReachGoalCapacity &&
-                  snap.exactHoursPerDayToHitGoal > 0 &&
-                  Math.abs(snap.exactHoursPerDayToHitGoal - snap.activeSimHours) >= 0.15 && (
-                    <button
-                      type="button"
-                      onClick={onEnableAutoFit}
-                      className="inline-action-btn emerald"
-                      title="Automatically adjust daily hours to match your paycheck goal"
-                    >
-                      <Zap size={12} />{' '}
-                      {snap.exactHoursPerDayToHitGoal < snap.activeSimHours
-                        ? `Trim to ${snap.hoursPerDayLabel}/day`
-                        : `Auto-Fit (${snap.hoursPerDayLabel}/day)`}
-                    </button>
-                  )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowPacePlanner((v) => !v)}
-                  className={`ghost-action ${showPacePlanner ? 'active' : ''}`}
-                  style={{ fontSize: '0.76rem', padding: '0.32rem 0.68rem' }}
-                >
-                  {showPacePlanner ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                  {showPacePlanner ? 'Hide Pace' : 'Adjust Pace'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowPacePlanner((v) => !v)}
+                className={`ghost-action ${showPacePlanner ? 'active' : ''}`}
+                style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem' }}
+              >
+                {showPacePlanner ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                {showPacePlanner ? t.hidePace : t.adjustPace}
+              </button>
             </div>
           </div>
 
+          {/* Collapsible Pace Simulator */}
           {showPacePlanner && (
-            <div className="pace-box" style={{ marginTop: '0.9rem' }}>
-            <div className="pace-grid">
-              {/* Control 1: Hours per Workday */}
-              <div>
-                <div className="flex-between" style={{ marginBottom: '0.25rem', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                    Hours per workday
-                  </span>
-                  <span className="font-mono" style={{ fontSize: '0.88rem', fontWeight: 700, color: isAutoFitGoal ? '#4ade80' : '#38bdf8' }}>
-                    {snap.activeSimHoursLabel}{' '}
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 500, fontSize: '0.78rem' }}>
-                      (+${snap.perDayDollars.toFixed(0)}/day)
+            <div className="pace-box" style={{ marginTop: '0.85rem' }}>
+              <div className="pace-grid">
+                <div>
+                  <div className="flex-between" style={{ marginBottom: '0.25rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      Hours per workday
                     </span>
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-                  Sets your daily shift target &amp; countdown in Live Shift and Floating Buddy.
-                </div>
-
-                <input
-                  id="hours-per-day-slider"
-                  name="hoursPerDay"
-                  type="range"
-                  min="2"
-                  max="12"
-                  step="0.25"
-                  value={Math.min(12, Math.max(2, snap.activeSimHours))}
-                  onChange={(e) => onChangeSimHours?.(parseFloat(e.target.value))}
-                  className="sim-slider"
-                />
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.65rem' }}>
-                  {[4, 6, 8, 10].map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => onChangeSimHours?.(h)}
-                      className={`preset-chip font-mono ${!isAutoFitGoal && Math.abs(snap.activeSimHours - h) < 0.05 ? 'active' : ''
-                        }`}
-                    >
-                      {h}h
-                    </button>
-                  ))}
-                  {!snap.goalHit.alreadyHit &&
-                    snap.canReachGoalCapacity &&
-                    snap.exactHoursPerDayToHitGoal > 0 && (
-                      <button
-                        type="button"
-                        onClick={onEnableAutoFit}
-                        className={`autofit-btn ${isAutoFitGoal ? (snap.isAutoFitCapped ? 'capped' : 'active') : ''
-                          }`}
-                        title="Automatically adjust daily hours so you hit your exact goal across the days you work"
-                      >
-                        {isAutoFitGoal && !snap.isAutoFitCapped ? <Check size={13} /> : <Zap size={13} />}
-                        {isAutoFitGoal
-                          ? snap.isAutoFitCapped
-                            ? `Max 16h/day cap · Add workdays (need ${snap.hoursPerDayLabel}/day)`
-                            : `Auto-fitted to $${Math.round(mainGoal)} (${snap.activeSimHoursLabel}/day)`
-                          : `Calculate Daily Target (${snap.hoursPerDayLabel})`}
-                      </button>
-                    )}
-                </div>
-              </div>
-
-              {/* Control 2: Remaining Days I'll Work Stepper */}
-              <div className="pace-days-col">
-                <div className="flex-between" style={{ marginBottom: '0.55rem', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                    Future days I&apos;ll work
-                  </span>
-                  <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                    {snap.daysOffRemaining === 0 ? 'All days on' : `${snap.daysOffRemaining}d off`}
-                  </span>
-                </div>
-
-                <div className="day-stepper">
-                  <button
-                    type="button"
-                    onClick={() => onChangePlannedFutureDays?.(Math.max(0, snap.activePlannedDays - 1))}
-                    disabled={snap.activePlannedDays <= 0}
-                    className="stepper-btn"
-                    aria-label="Decrease planned future days"
-                  >
-                    <Minus size={14} />
-                  </button>
-
-                  <div className="stepper-readout">
-                    <strong className="font-mono" style={{ fontSize: '1.15rem', color: 'var(--text-primary)' }}>
-                      {snap.activePlannedDays}
-                    </strong>{' '}
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      of {snap.calendarDaysRemainingAfterToday} days left
+                    <span className="font-mono" style={{ fontSize: '0.86rem', fontWeight: 700, color: isAutoFitGoal ? '#4ade80' : '#38bdf8' }}>
+                      {snap.activeSimHoursLabel}{' '}
+                      <span style={{ color: 'var(--text-muted)', fontWeight: 500, fontSize: '0.76rem' }}>
+                        (+${snap.perDayDollars.toFixed(0)}/day)
+                      </span>
                     </span>
                   </div>
+                  <input
+                    id="hours-per-day-slider"
+                    name="hoursPerDay"
+                    type="range"
+                    min="2"
+                    max="12"
+                    step="0.25"
+                    value={Math.min(12, Math.max(2, snap.activeSimHours))}
+                    onChange={(e) => onChangeSimHours?.(parseFloat(e.target.value))}
+                    className="sim-slider"
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.6rem' }}>
+                    {[4, 6, 8, 10].map((h) => (
+                      <button
+                        key={h}
+                        type="button"
+                        onClick={() => onChangeSimHours?.(h)}
+                        className={`preset-chip font-mono ${!isAutoFitGoal && Math.abs(snap.activeSimHours - h) < 0.05 ? 'active' : ''}`}
+                      >
+                        {h}h
+                      </button>
+                    ))}
+                    {!snap.goalHit.alreadyHit &&
+                      snap.canReachGoalCapacity &&
+                      snap.exactHoursPerDayToHitGoal > 0 && (
+                        <button
+                          type="button"
+                          onClick={onEnableAutoFit}
+                          className={`autofit-btn ${isAutoFitGoal ? (snap.isAutoFitCapped ? 'capped' : 'active') : ''}`}
+                        >
+                          {isAutoFitGoal && !snap.isAutoFitCapped ? <Check size={13} /> : <Zap size={13} />}
+                          {isAutoFitGoal
+                            ? snap.isAutoFitCapped
+                              ? `Cap 16h/d (need ${snap.hoursPerDayLabel})`
+                              : `Auto-Fit (${snap.activeSimHoursLabel}/d)`
+                            : `Auto-Fit (${snap.hoursPerDayLabel})`}
+                        </button>
+                      )}
+                  </div>
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangePlannedFutureDays?.(
-                        Math.min(snap.calendarDaysRemainingAfterToday, snap.activePlannedDays + 1)
-                      )
-                    }
-                    disabled={snap.activePlannedDays >= snap.calendarDaysRemainingAfterToday}
-                    className="stepper-btn"
-                    aria-label="Increase planned future days"
-                  >
-                    <Plus size={14} />
-                  </button>
+                <div className="pace-days-col">
+                  <div className="flex-between" style={{ marginBottom: '0.5rem', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      Future workdays
+                    </span>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      {snap.daysOffRemaining === 0 ? 'All days on' : `${snap.daysOffRemaining}d off`}
+                    </span>
+                  </div>
+                  <div className="day-stepper">
+                    <button
+                      type="button"
+                      onClick={() => onChangePlannedFutureDays?.(Math.max(0, snap.activePlannedDays - 1))}
+                      disabled={snap.activePlannedDays <= 0}
+                      className="stepper-btn"
+                      aria-label="Decrease planned future days"
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <div className="stepper-readout">
+                      <strong className="font-mono" style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}>
+                        {snap.activePlannedDays}
+                      </strong>{' '}
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        / {snap.calendarDaysRemainingAfterToday} left
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangePlannedFutureDays?.(
+                          Math.min(snap.calendarDaysRemainingAfterToday, snap.activePlannedDays + 1)
+                        )
+                      }
+                      disabled={snap.activePlannedDays >= snap.calendarDaysRemainingAfterToday}
+                      className="stepper-btn"
+                      aria-label="Increase planned future days"
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Explicit Today Shift Toggle Row */}
-            <div className="today-shift-row">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Today&apos;s shift ({snap.todayHoursWorkedLabel} worked so far):
+              <div className="today-shift-row">
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Today ({snap.todayHoursWorkedLabel} talk):
+                  {hasUnassignedTodayHoursHint && (
+                    <button type="button" onClick={() => openSyncPanel('card2')} className="sync-hint-link" style={{ marginLeft: '0.45rem' }}>
+                      Set hours →
+                    </button>
+                  )}
                 </span>
-                {hasUnassignedTodayHoursHint && (
-                  <button
-                    type="button"
-                    onClick={() => openSyncPanel('card2')}
-                    className="sync-hint-link"
-                  >
-                    Already worked today? Set hours →
-                  </button>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <div className="segmented">
-                  <button
-                    type="button"
-                    onClick={() => onToggleIncludeRestOfToday?.(true)}
-                    className={`segmented-btn ${includeRestOfToday ? 'active' : ''}`}
-                  >
-                    Include rest of today
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleIncludeRestOfToday?.(false)}
-                    className={`segmented-btn ${!includeRestOfToday ? 'active' : ''}`}
-                  >
-                    Done for today
-                  </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <div className="segmented">
+                    <button
+                      type="button"
+                      onClick={() => onToggleIncludeRestOfToday?.(true)}
+                      className={`segmented-btn ${includeRestOfToday ? 'active' : ''}`}
+                    >
+                      Include today
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleIncludeRestOfToday?.(false)}
+                      className={`segmented-btn ${!includeRestOfToday ? 'active' : ''}`}
+                    >
+                      Done today
+                    </button>
+                  </div>
+                  {hasCustomProjection && onResetProjection && (
+                    <button
+                      type="button"
+                      onClick={onResetProjection}
+                      className="ghost-action"
+                      style={{ fontSize: '0.72rem', padding: '0.28rem 0.55rem' }}
+                    >
+                      <RotateCcw size={12} /> Reset
+                    </button>
+                  )}
                 </div>
-
-                {hasCustomProjection && onResetProjection && (
-                  <button
-                    type="button"
-                    onClick={onResetProjection}
-                    className="ghost-action"
-                    style={{ fontSize: '0.74rem', padding: '0.3rem 0.6rem' }}
-                    title="Reset daily hours slider, workdays stepper, and Auto-Fit (does not change your earnings)"
-                  >
-                    <RotateCcw size={12} /> Reset Pace
-                  </button>
-                )}
               </div>
             </div>
-          </div>
           )}
         </section>
-      </div>
 
-      {/* =========================================================
-          ZONE 03: WHAT YOUR $GOAL PAYS FOR (CATEGORIZED SUB-GOALS)
-         ========================================================= */}
-      <div className="zone-block">
-        <div className="zone-header">
-          <span className="zone-step">03</span>
-          <div className="zone-title-wrap">
-            <h2 className="zone-title">What Your Paycheck Funds</h2>
-          </div>
-        </div>
-
+        {/* RIGHT: Personal Goals Side-by-Side */}
         <GoalList
           goalMilestones={snap.goalMilestones}
           paycheckGoal={mainGoal}
@@ -1687,247 +2150,549 @@ export function PaycheckCommandView({
         />
       </div>
 
-      {/* =========================================================
-          ZONE 04: QUIET COLLAPSIBLE CALL LOG FOOTER (WITH PAST DAYS)
-         ========================================================= */}
-      <div className="zone-block">
-        <section className="card" style={{ padding: '0.9rem 1.35rem' }}>
-          <div className="flex-between" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
+      {/* =====================================================================
+          ROW 3: TABBED CALL LOG & 30-DAY PEAK HOURS HEATMAP
+         ===================================================================== */}
+      <section className="card" style={{ marginTop: 0, padding: '1.05rem 1.35rem' }}>
+        <div className="flex-between" style={{ gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.85rem' }}>
+          <div className="bottom-card-tabs">
             <button
               type="button"
-              onClick={() => setShowCallsDrawer((v) => !v)}
-              className="ghost-action"
-              style={{ padding: '0.32rem 0.68rem', color: 'var(--text-primary)', fontWeight: 600 }}
+              onClick={() => setBottomTab('calls')}
+              className={`window-tab ${bottomTab === 'calls' ? 'active' : ''}`}
+              style={{ padding: '0.38rem 0.78rem', fontSize: '0.77rem' }}
             >
-              {showCallsDrawer ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              <PhoneCall size={13} />
               {activeLogDateISO === todayISO
-                ? `Today's Calls (${displayedCalls.length})`
-                : `Calls · ${formatDate(parseLocalISO(activeLogDateISO) || new Date())} (${displayedCalls.length})`}
-              {displayedCalls.length > 0 ? (
-                <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
+                ? `${t.todaysCalls} (${displayedCalls.length})`
+                : `${formatDate(parseLocalISO(activeLogDateISO) || new Date())} (${displayedCalls.length})`}
+              {displayedCalls.length > 0 && (
+                <span style={{ opacity: 0.72, fontWeight: 500 }}>
                   · {formatDurationCompact(displayedCallsSeconds)}
-                </span>
-              ) : (
-                <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.75rem' }}>
-                  · Call log &amp; CSV export
                 </span>
               )}
             </button>
 
+            <button
+              type="button"
+              onClick={() => setBottomTab('peaks')}
+              className={`window-tab ${bottomTab === 'peaks' ? 'active' : ''}`}
+              style={{ padding: '0.38rem 0.78rem', fontSize: '0.77rem' }}
+            >
+              <BarChart3 size={13} />
+              {t.peakHoursTitle}
+            </button>
+          </div>
+
+          {bottomTab === 'calls' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
               {onAddMissedCall && activeLogDateISO === todayISO && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowCallsDrawer(true);
-                    setShowAddCallForm((v) => !v);
-                  }}
+                  onClick={() => setShowAddCallForm((v) => !v)}
                   className="ghost-action"
-                  style={{ padding: '0.32rem 0.68rem', fontSize: '0.76rem', color: '#4ade80', borderColor: 'rgba(74, 222, 128, 0.35)' }}
+                  style={{
+                    padding: '0.32rem 0.68rem',
+                    fontSize: '0.75rem',
+                    color: '#4ade80',
+                    borderColor: 'rgba(74, 222, 128, 0.35)',
+                  }}
                 >
-                  <Plus size={13} /> {showAddCallForm ? 'Cancel' : 'Add Missed Call'}
+                  <Plus size={13} /> {showAddCallForm ? t.cancel : t.addMissedCall}
                 </button>
               )}
-
               {displayedCalls.length > 0 && (
                 <button
                   type="button"
                   onClick={exportCsv}
                   className="ghost-action"
-                  style={{ padding: '0.32rem 0.68rem', fontSize: '0.76rem' }}
+                  style={{ padding: '0.32rem 0.68rem', fontSize: '0.75rem' }}
                 >
-                  <Download size={13} /> Export CSV
+                  <Download size={13} /> {t.exportCsv}
                 </button>
               )}
             </div>
-          </div>
+          )}
+        </div>
 
-          {showCallsDrawer && (
-            <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
-              {showAddCallForm && onAddMissedCall && activeLogDateISO === todayISO && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const mins = parseInt(missedMinsDraft, 10);
-                    if (!mins || mins < 1) return;
-                    onAddMissedCall({
-                      minutes: mins,
-                      type: missedTypeDraft,
-                      surge: missedSurgeDraft,
-                      startTimeHHMM: missedTimeDraft,
-                    });
-                    setMissedMinsDraft('');
-                    setMissedTimeDraft('');
-                    setMissedSurgeDraft(false);
-                    setShowAddCallForm(false);
-                  }}
-                  style={{
-                    padding: '0.75rem 0.85rem',
-                    borderRadius: '10px',
-                    background: 'var(--bg-well)',
-                    border: '1px solid rgba(74, 222, 128, 0.28)',
-                    marginBottom: '0.8rem',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: '0.55rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Min:</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="600"
-                      required
-                      placeholder="15"
-                      value={missedMinsDraft}
-                      onChange={(e) => setMissedMinsDraft(e.target.value)}
-                      className="input font-mono"
-                      style={{ width: '68px', padding: '0.32rem 0.45rem', fontSize: '0.8rem' }}
-                      autoFocus
-                    />
-                  </div>
+        {/* TAB 1: CALL LOG */}
+        {bottomTab === 'calls' && (
+          <div>
+            {showAddCallForm && onAddMissedCall && activeLogDateISO === todayISO && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const mins = parseInt(missedMinsDraft, 10);
+                  if (!mins || mins < 1) return;
+                  onAddMissedCall({
+                    minutes: mins,
+                    type: missedTypeDraft,
+                    surge: missedSurgeDraft,
+                    startTimeHHMM: missedTimeDraft,
+                  });
+                  setMissedMinsDraft('');
+                  setMissedTimeDraft('');
+                  setMissedSurgeDraft(false);
+                  setShowAddCallForm(false);
+                }}
+                style={{
+                  padding: '0.75rem 0.85rem',
+                  borderRadius: '10px',
+                  background: 'var(--bg-well)',
+                  border: '1px solid rgba(74, 222, 128, 0.28)',
+                  marginBottom: '0.8rem',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '0.55rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Min:</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="600"
+                    required
+                    placeholder="15"
+                    value={missedMinsDraft}
+                    onChange={(e) => setMissedMinsDraft(e.target.value)}
+                    className="input font-mono"
+                    style={{ width: '68px', padding: '0.32rem 0.45rem', fontSize: '0.8rem' }}
+                    autoFocus
+                  />
+                </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Start (opt):</label>
-                    <input
-                      type="time"
-                      value={missedTimeDraft}
-                      onChange={(e) => setMissedTimeDraft(e.target.value)}
-                      className="input font-mono"
-                      style={{ width: '115px', padding: '0.3rem 0.4rem', fontSize: '0.78rem' }}
-                    />
-                  </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Start (opt):</label>
+                  <input
+                    type="time"
+                    value={missedTimeDraft}
+                    onChange={(e) => setMissedTimeDraft(e.target.value)}
+                    className="input font-mono"
+                    style={{ width: '115px', padding: '0.3rem 0.4rem', fontSize: '0.78rem' }}
+                  />
+                </div>
 
-                  <div style={{ display: 'flex', gap: '0.25rem' }}>
-                    {['OPI', 'VRI'].map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setMissedTypeDraft(t)}
-                        className={`preset-chip ${missedTypeDraft === t ? 'active' : ''}`}
-                        style={{ padding: '0.28rem 0.55rem', fontSize: '0.73rem' }}
-                      >
-                        {t}
-                      </button>
-                    ))}
+                <div style={{ display: 'flex', gap: '0.25rem' }}>
+                  {['OPI', 'VRI'].map((callTypeOpt) => (
                     <button
+                      key={callTypeOpt}
                       type="button"
-                      onClick={() => setMissedSurgeDraft((s) => !s)}
-                      className={`preset-chip ${missedSurgeDraft ? 'active' : ''}`}
-                      style={{
-                        padding: '0.28rem 0.55rem',
-                        fontSize: '0.73rem',
-                        color: missedSurgeDraft ? '#fbbf24' : undefined,
-                        borderColor: missedSurgeDraft ? 'rgba(251, 191, 36, 0.5)' : undefined,
-                      }}
+                      onClick={() => setMissedTypeDraft(callTypeOpt)}
+                      className={`preset-chip ${missedTypeDraft === callTypeOpt ? 'active' : ''}`}
+                      style={{ padding: '0.28rem 0.55rem', fontSize: '0.73rem' }}
                     >
-                      ⚡ Surge
+                      {callTypeOpt}
                     </button>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{ padding: '0.36rem 0.8rem', fontSize: '0.76rem', marginLeft: 'auto' }}
-                  >
-                    Save Call
-                  </button>
-                </form>
-              )}
-              {archivedDates.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Day:</span>
+                  ))}
                   <button
                     type="button"
-                    onClick={() => setSelectedLogDateISO(todayISO)}
-                    className={`preset-chip ${activeLogDateISO === todayISO ? 'active' : ''}`}
+                    onClick={() => setMissedSurgeDraft((s) => !s)}
+                    className={`preset-chip ${missedSurgeDraft ? 'active' : ''}`}
+                    style={{
+                      padding: '0.28rem 0.55rem',
+                      fontSize: '0.73rem',
+                      color: missedSurgeDraft ? '#fbbf24' : undefined,
+                      borderColor: missedSurgeDraft ? 'rgba(251, 191, 36, 0.5)' : undefined,
+                    }}
                   >
-                    Today ({callsToday.length})
+                    ⚡ Surge
                   </button>
-                  {archivedDates.slice(0, 10).map((iso) => {
-                    const dt = parseLocalISO(iso);
-                    const label = dt ? formatDate(dt) : iso;
-                    const count = callHistoryByDate[iso]?.length || 0;
-                    return (
-                      <button
-                        key={iso}
-                        type="button"
-                        onClick={() => setSelectedLogDateISO(iso)}
-                        className={`preset-chip ${activeLogDateISO === iso ? 'active' : ''}`}
-                      >
-                        {label} ({count})
-                      </button>
-                    );
-                  })}
                 </div>
-              )}
 
-              {displayedCalls.length === 0 ? (
-                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  No completed calls logged yet for this day.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  {[...displayedCalls].reverse().map((c) => (
-                    <div
-                      key={c.id}
-                      className="flex-between font-mono"
-                      style={{
-                        padding: '0.52rem 0.25rem',
-                        borderBottom: '1px solid rgba(148, 163, 184, 0.08)',
-                        fontSize: '0.8rem',
-                      }}
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ padding: '0.36rem 0.8rem', fontSize: '0.76rem', marginLeft: 'auto' }}
+                >
+                  Save Call
+                </button>
+              </form>
+            )}
+
+            {archivedDates.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Day:</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLogDateISO(todayISO)}
+                  className={`preset-chip ${activeLogDateISO === todayISO ? 'active' : ''}`}
+                >
+                  Today ({callsToday.length})
+                </button>
+                {archivedDates.slice(0, 10).map((iso) => {
+                  const dt = parseLocalISO(iso);
+                  const label = dt ? formatDate(dt) : iso;
+                  const count = callHistoryByDate[iso]?.length || 0;
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      onClick={() => setSelectedLogDateISO(iso)}
+                      className={`preset-chip ${activeLogDateISO === iso ? 'active' : ''}`}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                        <span style={{ color: 'var(--text-muted)' }}>
-                          {new Date(c.startTimeMs).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                          {formatDurationCompact(c.durationSec)}
-                        </span>
-                        {c.roundedUp && c.rawDurationSec > 0 && c.rawDurationSec < c.durationSec && (
-                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                            ({formatDurationCompact(c.rawDurationSec)})
-                          </span>
-                        )}
-                        <span
+                      {label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {displayedCalls.length === 0 ? (
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '0.35rem 0' }}>
+                No completed calls logged yet for this day.
+              </div>
+            ) : (
+              (() => {
+                const chron = [...displayedCalls].sort((a, b) => (a.startTimeMs || 0) - (b.startTimeMs || 0));
+                const waitGapById = {};
+                let totalBilledSec = 0;
+                let totalActualSec = 0;
+                let totalBaseDollars = 0;
+                let totalSurgeDollars = 0;
+                let totalRowDollars = 0;
+
+                chron.forEach((c, idx) => {
+                  const billedSec = Number(c.durationSec || 0);
+                  const actualSec = Number(c.rawDurationSec || billedSec);
+                  const baseR = c.type === 'VRI' ? settings.vriRate : settings.opiRate;
+                  const surgeDiff = c.surge ? Math.max(0, Number(c.rate || baseR) - baseR) : 0;
+                  const surgeAmt = (billedSec / 60) * surgeDiff;
+                  totalBilledSec += billedSec;
+                  totalActualSec += actualSec;
+                  totalSurgeDollars += surgeAmt;
+                  totalBaseDollars += Math.max(0, Number(c.earnings || 0) - surgeAmt);
+                  totalRowDollars += Number(c.earnings || 0);
+                  if (idx > 0) {
+                    const prev = chron[idx - 1];
+                    const prevEnd = Number(prev.endTimeMs || (prev.startTimeMs || 0) + (prev.durationSec || 0) * 1000);
+                    const gapSec = Math.round(((c.startTimeMs || 0) - prevEnd) / 1000);
+                    if (gapSec >= 60 && gapSec <= 4 * 3600) {
+                      waitGapById[c.id] = gapSec;
+                    }
+                  }
+                });
+
+                const openEditRow = (c) => {
+                  const dObj = new Date(c.startTimeMs);
+                  const hhmm = `${String(dObj.getHours()).padStart(2, '0')}:${String(dObj.getMinutes()).padStart(2, '0')}`;
+                  setEditingCallId(c.id);
+                  setEditCallMins(String(Math.max(1, Math.round((c.durationSec || 60) / 60))));
+                  setEditCallType(c.type || 'OPI');
+                  setEditCallSurge(Boolean(c.surge));
+                  setEditCallTime(hhmm);
+                };
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    {[...chron].reverse().map((c) => {
+                      const endMs = Number(c.endTimeMs || (c.startTimeMs || 0) + (c.durationSec || 0) * 1000);
+                      const startStr = new Date(c.startTimeMs).toLocaleTimeString(t.locale, {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+                      const endStr = new Date(endMs).toLocaleTimeString(t.locale, {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+                      const waitSec = waitGapById[c.id] || 0;
+                      const isEditingRow = editingCallId === c.id && activeLogDateISO === todayISO;
+
+                      if (isEditingRow) {
+                        return (
+                          <form
+                            key={c.id}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              onEditLoggedCall?.(c.id, {
+                                minutes: parseInt(editCallMins, 10) || 1,
+                                type: editCallType,
+                                surge: editCallSurge,
+                                startTimeHHMM: editCallTime,
+                              });
+                              setEditingCallId(null);
+                            }}
+                            style={{
+                              padding: '0.55rem 0.65rem',
+                              borderRadius: '8px',
+                              background: 'var(--bg-well)',
+                              border: '1px solid rgba(56, 189, 248, 0.35)',
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: '0.45rem',
+                              margin: '3px 0',
+                            }}
+                          >
+                            <input
+                              type="number"
+                              min="1"
+                              max="600"
+                              value={editCallMins}
+                              onChange={(e) => setEditCallMins(e.target.value)}
+                              className="input font-mono"
+                              style={{ width: '62px', padding: '0.25rem 0.4rem', fontSize: '0.78rem' }}
+                              aria-label="Edit call minutes"
+                            />
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>min</span>
+                            <input
+                              type="time"
+                              value={editCallTime}
+                              onChange={(e) => setEditCallTime(e.target.value)}
+                              className="input font-mono"
+                              style={{ width: '108px', padding: '0.24rem 0.38rem', fontSize: '0.76rem' }}
+                              aria-label="Edit call start time"
+                            />
+                            {['OPI', 'VRI'].map((callTypeOpt) => (
+                              <button
+                                key={callTypeOpt}
+                                type="button"
+                                onClick={() => setEditCallType(callTypeOpt)}
+                                className={`preset-chip ${editCallType === callTypeOpt ? 'active' : ''}`}
+                                style={{ padding: '0.22rem 0.48rem', fontSize: '0.7rem' }}
+                              >
+                                {callTypeOpt}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => setEditCallSurge((s) => !s)}
+                              className={`preset-chip ${editCallSurge ? 'active' : ''}`}
+                              style={{
+                                padding: '0.22rem 0.48rem',
+                                fontSize: '0.7rem',
+                                color: editCallSurge ? '#fbbf24' : undefined,
+                              }}
+                            >
+                              ⚡
+                            </button>
+                            <div style={{ display: 'inline-flex', gap: '0.3rem', marginLeft: 'auto' }}>
+                              <button
+                                type="submit"
+                                className="btn btn-primary"
+                                style={{ padding: '0.26rem 0.6rem', fontSize: '0.72rem' }}
+                              >
+                                <Check size={12} /> {t.save}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingCallId(null)}
+                                className="ghost-action"
+                                style={{ padding: '0.24rem 0.5rem', fontSize: '0.72rem' }}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          </form>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={c.id}
+                          className="flex-between font-mono"
                           style={{
-                            fontSize: '0.7rem',
-                            color: c.surge ? '#fbbf24' : c.type === 'VRI' ? '#a78bfa' : 'var(--text-muted)',
+                            padding: '0.5rem 0.25rem',
+                            borderBottom: '1px solid rgba(148, 163, 184, 0.08)',
+                            fontSize: '0.79rem',
+                            gap: '0.5rem',
+                            flexWrap: 'wrap',
                           }}
                         >
-                          {c.type}{c.surge ? '⚡' : ''}
-                        </span>
-                      </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.74rem' }}>
+                              {startStr}–{endStr}
+                            </span>
+                            <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                              {formatDurationCompact(c.durationSec)}
+                            </span>
+                            {c.roundedUp && c.rawDurationSec > 0 && c.rawDurationSec < c.durationSec && (
+                              <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+                                ({formatDurationCompact(c.rawDurationSec)})
+                              </span>
+                            )}
+                            <span
+                              style={{
+                                fontSize: '0.7rem',
+                                color: c.surge ? '#fbbf24' : c.type === 'VRI' ? '#a78bfa' : 'var(--text-muted)',
+                              }}
+                            >
+                              {c.type}{c.surge ? '⚡' : ''}
+                            </span>
+                            {waitSec > 0 && (
+                              <span
+                                style={{
+                                  fontSize: '0.66rem',
+                                  color: 'var(--text-muted)',
+                                  background: 'rgba(148, 163, 184, 0.1)',
+                                  padding: '0.08rem 0.36rem',
+                                  borderRadius: '999px',
+                                }}
+                                title="Wait time before this call"
+                              >
+                                {t.waitGap} {formatDurationCompact(waitSec)}
+                              </span>
+                            )}
+                          </div>
 
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
-                        <span style={{ color: 'var(--color-primary-bright)', fontWeight: 600 }}>+${c.earnings.toFixed(2)}</span>
-                        {activeLogDateISO === todayISO && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteLoggedCall(c.id)}
-                            className="goal-delete-btn"
-                            style={{ opacity: 0.55 }}
-                            aria-label="Delete call"
-                            title="Delete call"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                      </div>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                            <span style={{ color: '#4ade80', fontWeight: 600 }}>
+                              +${c.earnings.toFixed(2)}
+                            </span>
+                            {activeLogDateISO === todayISO && onEditLoggedCall && (
+                              <button
+                                type="button"
+                                onClick={() => openEditRow(c)}
+                                className="goal-delete-btn"
+                                style={{ opacity: 0.55 }}
+                                aria-label="Edit call"
+                                title="Edit call"
+                              >
+                                <Pencil size={12} />
+                              </button>
+                            )}
+                            {activeLogDateISO === todayISO && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteLoggedCall(c.id)}
+                                className="goal-delete-btn"
+                                style={{ opacity: 0.55 }}
+                                aria-label="Delete call"
+                                title="Delete call"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Totals Summary Footer Row */}
+                    <div
+                      className="flex-between font-mono"
+                      style={{
+                        marginTop: '0.55rem',
+                        padding: '0.58rem 0.72rem',
+                        borderRadius: '8px',
+                        background: 'var(--bg-well)',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: '0.74rem',
+                        color: 'var(--text-secondary)',
+                        gap: '0.5rem',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>
+                        <strong style={{ color: 'var(--text-primary)' }}>{t.totalRow}:</strong>{' '}
+                        {chron.length} · {Math.round(totalBilledSec / 60)}m {t.billedMin}
+                        {Math.abs(totalBilledSec - totalActualSec) >= 30
+                          ? ` (${Math.round(totalActualSec / 60)}m ${t.actualMin})`
+                          : ''}
+                      </span>
+                      <span>
+                        {t.basePay} ${totalBaseDollars.toFixed(2)}
+                        {totalSurgeDollars >= 0.01 ? (
+                          <span style={{ color: '#fbbf24' }}> · ⚡ +${totalSurgeDollars.toFixed(2)}</span>
+                        ) : null}{' '}
+                        · <strong style={{ color: '#4ade80' }}>${totalRowDollars.toFixed(2)}</strong>
+                      </span>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: 30-DAY PEAK HOURS HEATMAP */}
+        {bottomTab === 'peaks' && (
+          <div>
+            <div className="flex-between" style={{ marginBottom: '0.65rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                Hover any hour to see total earnings &amp; call volume across your saved shifts.
+              </span>
+              {peakHoursData.topHour && (
+                <span
+                  className="font-mono"
+                  style={{
+                    fontSize: '0.73rem',
+                    fontWeight: 700,
+                    color: '#4ade80',
+                    background: 'rgba(34, 197, 94, 0.12)',
+                    border: '1px solid rgba(74, 222, 128, 0.3)',
+                    padding: '0.18rem 0.55rem',
+                    borderRadius: '999px',
+                  }}
+                >
+                  Peak Hour: {peakHoursData.topHour.hour % 12 || 12}
+                  {peakHoursData.topHour.hour >= 12 ? ' PM' : ' AM'} (${peakHoursData.topHour.earnings.toFixed(2)})
+                </span>
               )}
             </div>
-          )}
-        </section>
-      </div>
+
+            {peakHoursData.totalSamples === 0 ? (
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.4rem 0' }}>
+                {t.peakHoursEmpty}
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${peakHoursData.visibleHours.length}, minmax(0, 1fr))`,
+                  gap: '5px',
+                  padding: '0.75rem',
+                  borderRadius: '10px',
+                  background: 'var(--bg-well)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                {peakHoursData.visibleHours.map((b) => {
+                  const intensity =
+                    peakHoursData.maxEarnings > 0 ? b.earnings / peakHoursData.maxEarnings : 0;
+                  const label = `${b.hour % 12 || 12}${b.hour >= 12 ? 'p' : 'a'}`;
+                  return (
+                    <div
+                      key={b.hour}
+                      title={`${label}: $${b.earnings.toFixed(2)} · ${formatDurationCompact(b.seconds)} · ${b.calls} calls`}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '38px',
+                          borderRadius: '6px',
+                          background:
+                            intensity > 0.75
+                              ? 'rgba(34, 197, 94, 0.88)'
+                              : intensity > 0.4
+                                ? 'rgba(34, 197, 94, 0.5)'
+                                : intensity > 0.05
+                                  ? 'rgba(56, 189, 248, 0.3)'
+                                  : 'rgba(148, 163, 184, 0.09)',
+                          border:
+                            intensity > 0.75
+                              ? '1px solid rgba(74, 222, 128, 0.85)'
+                              : '1px solid transparent',
+                        }}
+                      />
+                      <span className="font-mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
+                        {label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   Target,
 } from 'lucide-react';
 import { formatDurationHMS, formatDurationCompact } from '../utils/dateUtils';
+import { getStrings } from '../utils/i18n';
 
 function CallStatusBadge({ isCallActive, activeCallType, isSurgeActive, verifyingCall }) {
   const bg = isCallActive
@@ -55,10 +56,16 @@ function CallStatusBadge({ isCallActive, activeCallType, isSurgeActive, verifyin
 }
 
 function BuddyCardContent({
+  lang = 'en',
   expanded,
   onToggleExpand,
   totalEarnedToday,
   totalSecondsToday,
+  callsCountToday = 0,
+  todaySurgeBonusDollars = 0,
+  onlineShiftSeconds = 0,
+  isShiftOnline = false,
+  waitingSeconds = 0,
   dailyGoalDollars,
   dailyTargetHours,
   dailyTargetLabel,
@@ -76,6 +83,7 @@ function BuddyCardContent({
   onStopCall,
   onFocusMainApp,
 }) {
+  const t = getStrings(lang);
   const accentColor = isCallActive
     ? isSurgeActive
       ? '#fbbf24'
@@ -110,8 +118,15 @@ function BuddyCardContent({
 
   // Compact Xh Ym remaining label so minimal view never shows two competing HH:MM:SS clocks
   const compactRemainingLabel = isDailyGoalHit
-    ? 'Shift hit'
+    ? t.buddyShiftHit
     : remainingTodayLabel || formatDurationCompact(safeRemainingSec);
+
+  const utilPct =
+    onlineShiftSeconds >= 60
+      ? Math.min(100, Math.round((totalSecondsToday / onlineShiftSeconds) * 100))
+      : null;
+  const realPerHr =
+    onlineShiftSeconds >= 60 ? totalEarnedToday / (onlineShiftSeconds / 3600) : null;
 
   return (
     <div
@@ -265,17 +280,27 @@ function BuddyCardContent({
                   </div>
                   <div
                     style={{
-                      fontSize: '0.76rem',
+                      fontSize: '0.74rem',
                       fontWeight: 600,
-                      color: verifyingCall ? '#fbbf24' : '#cbd5e1',
+                      color: verifyingCall
+                        ? '#fbbf24'
+                        : isShiftOnline && waitingSeconds >= 10
+                          ? '#38bdf8'
+                          : '#cbd5e1',
                       fontVariantNumeric: 'tabular-nums',
                       whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
                       marginTop: '3px',
                     }}
                   >
                     {verifyingCall
                       ? `Verifying (${Math.floor(verifyingCall.elapsedSec)}s)...`
-                      : `${formatDurationCompact(totalSecondsToday)} worked`}
+                      : isShiftOnline && waitingSeconds >= 10
+                        ? `${t.buddyWaiting} ${formatDurationCompact(waitingSeconds)}${callsCountToday > 0 ? ` · ${callsCountToday}` : ''}`
+                        : callsCountToday > 0
+                          ? `${formatDurationCompact(totalSecondsToday)} · ${callsCountToday} ${t.buddyCalls}`
+                          : `${formatDurationCompact(totalSecondsToday)} ${t.buddyWorked}`}
                   </div>
                 </div>
 
@@ -301,14 +326,14 @@ function BuddyCardContent({
                   </div>
                   <div
                     style={{
-                      fontSize: '0.7rem',
+                      fontSize: '0.68rem',
                       fontWeight: 600,
                       color: isDailyGoalHit ? '#4ade80' : '#94a3b8',
                       marginTop: '3px',
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {isDailyGoalHit ? 'Shift goal hit' : 'left today'}
+                    {isDailyGoalHit ? t.buddyShiftHit : t.buddyTalkLeft}
                   </div>
                 </div>
               </>
@@ -471,6 +496,44 @@ function BuddyCardContent({
               )}
             </div>
 
+            {(realPerHr !== null || todaySurgeBonusDollars >= 0.01 || callsCountToday > 0) && (
+              <div
+                className="font-mono"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '6px 10px',
+                  fontSize: '0.69rem',
+                  color: '#94a3b8',
+                  marginTop: '6px',
+                  paddingTop: '5px',
+                  borderTop: '1px solid rgba(148, 163, 184, 0.1)',
+                }}
+              >
+                {realPerHr !== null && (
+                  <span>
+                    {t.buddyRealHr}: <strong style={{ color: '#4ade80' }}>${realPerHr.toFixed(2)}/h</strong>
+                  </span>
+                )}
+                {utilPct !== null && (
+                  <span>
+                    {t.buddyUtil}: <strong style={{ color: '#38bdf8' }}>{utilPct}%</strong>
+                  </span>
+                )}
+                {callsCountToday > 0 && (
+                  <span>
+                    {callsCountToday} {t.buddyCalls}
+                  </span>
+                )}
+                {todaySurgeBonusDollars >= 0.01 && (
+                  <span style={{ color: '#fbbf24', fontWeight: 600 }}>
+                    ⚡ +${todaySurgeBonusDollars.toFixed(2)}
+                  </span>
+                )}
+              </div>
+            )}
+
             {activeGoalLabel && (
               <div
                 style={{
@@ -599,8 +662,14 @@ function BuddyCardContent({
 
 export function FloatingBuddyRenderer({
   buddy,
+  lang = 'en',
   totalEarnedToday,
   totalSecondsToday,
+  callsCountToday = 0,
+  todaySurgeBonusDollars = 0,
+  onlineShiftSeconds = 0,
+  isShiftOnline = false,
+  waitingSeconds = 0,
   dailyGoalDollars = 52.8,
   dailyTargetHours = 8,
   dailyTargetLabel = '8h',
@@ -620,10 +689,16 @@ export function FloatingBuddyRenderer({
   const focusMain = () => window.focus();
 
   const sharedProps = {
+    lang,
     expanded: buddy.expanded,
     onToggleExpand: buddy.toggleExpand,
     totalEarnedToday,
     totalSecondsToday,
+    callsCountToday,
+    todaySurgeBonusDollars,
+    onlineShiftSeconds,
+    isShiftOnline,
+    waitingSeconds,
     dailyGoalDollars,
     dailyTargetHours,
     dailyTargetLabel,

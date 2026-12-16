@@ -49,9 +49,9 @@ body {
 }
 
 #root {
-  max-width: 960px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 1.5rem 1.75rem 3.5rem;
+  padding: 1.35rem 1.75rem 3.5rem;
   min-height: 100vh;
 }
 
@@ -1570,4 +1570,256 @@ body {
 
 .spin {
   animation: spin 0.9s linear infinite;
+}
+
+/* ============================================================================
+   VISUAL COCKPIT BENTO LAYOUT (Utility Bar, Hero Gauge, 4-Tile KPI, Cycle+Goals)
+   ============================================================================ */
+.cockpit-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.utility-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.75rem;
+  padding: 0.58rem 0.9rem;
+  border-radius: 13px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.utility-strip-left,
+.utility-strip-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.cockpit-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.92fr);
+  gap: 1.15rem;
+  align-items: stretch;
+}
+
+@media (max-width: 880px) {
+  .cockpit-hero-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cockpit-hero-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.1rem;
+  padding: 1.45rem 1.55rem;
+}
+
+.kpi-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 680px) {
+  .kpi-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.kpi-tile {
+  padding: 0.72rem 0.82rem;
+  border-radius: 11px;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.kpi-tile-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.kpi-tile-val {
+  font-family: var(--font-mono);
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-tile-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ring-gauge-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1.35rem 1.4rem;
+  gap: 0.9rem;
+}
+
+.ring-gauge-top {
+  display: flex;
+  align-items: center;
+  gap: 1.05rem;
+}
+
+@media (max-width: 420px) {
+  .ring-gauge-top {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.ring-svg-wrap {
+  position: relative;
+  width: 114px;
+  height: 114px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ring-svg-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.mid-bento-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(300px, 0.92fr);
+  gap: 1.15rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .mid-bento-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mid-bento-grid > .card {
+  margin-top: 0;
+}
+
+.cycle-chart-box {
+  position: relative;
+  padding: 0.85rem 0.95rem 0.75rem;
+  border-radius: 12px;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 0.95rem;
+}
+
+.cycle-chart-plot {
+  position: relative;
+  height: 116px;
+  display: grid;
+  align-items: end;
+  padding-top: 16px;
+}
+
+.cycle-target-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed rgba(56, 189, 248, 0.45);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cycle-target-tag {
+  position: absolute;
+  right: 0;
+  top: -15px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: #38bdf8;
+  background: rgba(14, 18, 26, 0.88);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.cycle-bar-col {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 4px;
+}
+
+.cycle-bar-pill {
+  width: 100%;
+  max-width: 26px;
+  border-radius: 5px 5px 2px 2px;
+  transition: height 0.25s ease, transform 0.15s ease;
+}
+
+.cycle-bar-col:hover .cycle-bar-pill {
+  transform: translateY(-2px);
+  filter: brightness(1.12);
+}
+
+.bottom-card-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+}
+
+.runway-milestone-pin {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: rgba(248, 250, 252, 0.72);
+  box-shadow: 0 0 6px rgba(248, 250, 252, 0.45);
+  z-index: 4;
+  pointer-events: auto;
+  cursor: help;
+}
+
+.runway-milestone-pin.funded {
+  background: rgba(74, 222, 128, 0.9);
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.55);
 }
