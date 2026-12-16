@@ -176,13 +176,6 @@ function BuddyCardContent({
     ? t.buddyShiftHit
     : remainingTodayLabel || formatDurationCompact(safeRemainingSec);
 
-  const utilPct =
-    onlineShiftSeconds >= 60
-      ? Math.min(100, Math.round((totalSecondsToday / onlineShiftSeconds) * 100))
-      : null;
-  const realPerHr =
-    onlineShiftSeconds >= 60 ? totalEarnedToday / (onlineShiftSeconds / 3600) : null;
-
   const idleMins = Math.round(waitingSeconds / 60);
   const canShowIdleErase =
     isShiftOnline &&
@@ -558,61 +551,43 @@ function BuddyCardContent({
               </div>
             )}
 
-            {/* Clean 3-Stat KPI Strip: Online Shift | Real $/h | Util % */}
-            <div
-              className="font-mono"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '5px 8px',
-                fontSize: '0.69rem',
-                color: '#94a3b8',
-                marginTop: '7px',
-                paddingTop: '6px',
-                borderTop: '1px solid rgba(148, 163, 184, 0.1)',
-              }}
-            >
-              <span>
-                {isShiftPaused ? (
-                  <strong style={{ color: '#fbbf24' }}>
-                    {t.buddyPaused} {formatDurationCompact(onlineShiftSeconds)}
-                  </strong>
-                ) : onlineShiftSeconds >= 60 ? (
-                  <>
-                    {t.buddyOnline}:{' '}
-                    <strong style={{ color: '#e2e8f0' }}>
-                      {formatDurationCompact(onlineShiftSeconds)}
-                    </strong>
-                  </>
-                ) : (
+            {/* Clean 1-line Stats Strip: Calls | Talk $/h | Surge Bonus */}
+            {(callsCountToday > 0 || todaySurgeBonusDollars >= 0.01 || totalSecondsToday >= 60) && (
+              <div
+                className="font-mono"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '5px 8px',
+                  fontSize: '0.69rem',
+                  color: '#94a3b8',
+                  marginTop: '7px',
+                  paddingTop: '6px',
+                  borderTop: '1px solid rgba(148, 163, 184, 0.1)',
+                }}
+              >
+                <span>
+                  <strong style={{ color: '#e2e8f0' }}>{callsCountToday}</strong> {t.buddyCalls}
+                </span>
+
+                {totalSecondsToday >= 60 && (
                   <span>
-                    {callsCountToday} {t.buddyCalls}
+                    {t.talkPerHr}:{' '}
+                    <strong style={{ color: '#4ade80' }}>
+                      ${(totalEarnedToday / (totalSecondsToday / 3600)).toFixed(2)}/h
+                    </strong>
                   </span>
                 )}
-              </span>
 
-              {realPerHr !== null && (
-                <span>
-                  {t.buddyRealHr}:{' '}
-                  <strong style={{ color: '#4ade80' }}>${realPerHr.toFixed(2)}/h</strong>
-                </span>
-              )}
-
-              {utilPct !== null && (
-                <span>
-                  {t.buddyUtil}:{' '}
-                  <strong style={{ color: '#38bdf8' }}>{utilPct}%</strong>
-                </span>
-              )}
-
-              {todaySurgeBonusDollars >= 0.01 && (
-                <span style={{ color: '#fbbf24', fontWeight: 700 }}>
-                  ⚡+${todaySurgeBonusDollars.toFixed(2)}
-                </span>
-              )}
-            </div>
+                {todaySurgeBonusDollars >= 0.01 && (
+                  <span style={{ color: '#fbbf24', fontWeight: 700 }}>
+                    ⚡+${todaySurgeBonusDollars.toFixed(2)}
+                  </span>
+                )}
+              </div>
+            )}
 
             {activeGoalLabel && (
               <div

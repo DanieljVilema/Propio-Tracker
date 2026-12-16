@@ -2006,7 +2006,7 @@ export function PaycheckCommandView({
             </div>
           </div>
 
-          {/* 4 ALWAYS-VISIBLE KPI BENTO TILES */}
+          {/* 4 ALWAYS-VISIBLE AUTOMATIC KPI BENTO TILES (100% derived from calls) */}
           <div className="kpi-bento-grid">
             {/* Tile 1: Talk Time */}
             <div className="kpi-tile">
@@ -2017,48 +2017,21 @@ export function PaycheckCommandView({
               <span className="kpi-tile-sub">of {snap.activeSimHoursLabel} {t.targetLabel}</span>
             </div>
 
-            {/* Tile 2: Real $/hr */}
+            {/* Tile 2: Talk Rate ($/hr) */}
             <div className="kpi-tile">
               <span className="kpi-tile-label">
-                <DollarSign size={11} color="#4ade80" /> {todayAnalytics.realPerHr !== null ? t.realPerHr : t.talkPerHr}
+                <DollarSign size={11} color="#4ade80" /> {t.talkPerHr}
               </span>
               <span className="kpi-tile-val" style={{ color: '#4ade80' }}>
-                ${(todayAnalytics.realPerHr !== null ? todayAnalytics.realPerHr : todayAnalytics.talkPerHr).toFixed(2)}
+                ${todayAnalytics.talkPerHr.toFixed(2)}
                 <span style={{ fontSize: '0.68em', opacity: 0.75 }}>/h</span>
               </span>
               <span className="kpi-tile-sub">
-                {todayAnalytics.realPerHr !== null
-                  ? `talk $${todayAnalytics.talkPerHr.toFixed(2)}/h`
-                  : 'base rate'}
+                base ${(settings.opiRate * 60).toFixed(2)}/h
               </span>
             </div>
 
-            {/* Tile 3: Utilization % */}
-            <div className="kpi-tile">
-              <span className="kpi-tile-label">
-                <Activity size={11} color="#38bdf8" /> {t.utilization}
-              </span>
-              <span
-                className="kpi-tile-val"
-                style={{
-                  color:
-                    todayAnalytics.utilPct === null
-                      ? 'var(--text-muted)'
-                      : todayAnalytics.utilPct >= 50
-                        ? '#4ade80'
-                        : '#38bdf8',
-                }}
-              >
-                {todayAnalytics.utilPct !== null ? `${todayAnalytics.utilPct}%` : '—'}
-              </span>
-              <span className="kpi-tile-sub">
-                {onlineShiftSeconds >= 60
-                  ? `${formatDurationCompact(onlineShiftSeconds)} online`
-                  : 'click Start Shift'}
-              </span>
-            </div>
-
-            {/* Tile 4: Calls Today */}
+            {/* Tile 3: Calls Today */}
             <div className="kpi-tile">
               <span className="kpi-tile-label">
                 <PhoneCall size={11} color="#a78bfa" /> {t.callsLabel}
@@ -2066,9 +2039,38 @@ export function PaycheckCommandView({
               <span className="kpi-tile-val">{todayAnalytics.count}</span>
               <span className="kpi-tile-sub">
                 {todayAnalytics.count > 0
-                  ? `${t.avgLabel} ${todayAnalytics.avgMin}m · ${todayAnalytics.opiPct}% OPI`
+                  ? `${t.avgLabel} ${todayAnalytics.avgMin}m · ${t.maxLabel} ${todayAnalytics.maxMin}m`
                   : 'no calls yet'}
               </span>
+            </div>
+
+            {/* Tile 4: Surge Bonus or OPI / VRI Mix */}
+            <div className="kpi-tile">
+              {todaySurgeBonusDollars >= 0.01 ? (
+                <>
+                  <span className="kpi-tile-label">
+                    <Zap size={11} color="#fbbf24" /> {t.surgeBonus}
+                  </span>
+                  <span className="kpi-tile-val" style={{ color: '#fbbf24' }}>
+                    +${todaySurgeBonusDollars.toFixed(2)}
+                  </span>
+                  <span className="kpi-tile-sub">extra pay today</span>
+                </>
+              ) : (
+                <>
+                  <span className="kpi-tile-label">
+                    <Activity size={11} color="#38bdf8" /> OPI / VRI
+                  </span>
+                  <span className="kpi-tile-val" style={{ color: todayAnalytics.count > 0 ? '#38bdf8' : 'var(--text-muted)' }}>
+                    {todayAnalytics.count > 0 ? `${todayAnalytics.opiPct}%` : '—'}
+                  </span>
+                  <span className="kpi-tile-sub">
+                    {todayAnalytics.count > 0
+                      ? `OPI · ${todayAnalytics.vriPct}% VRI`
+                      : 'call mix'}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 

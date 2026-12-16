@@ -157,136 +157,6 @@ export default function App() {
   const [durationSeconds, setDurationSeconds] = useState(0);
   const [currentSessionEarnings, setCurrentSessionEarnings] = useState(0);
 
-  // --- Online Shift Time (connected desk time vs. talk time) ---
-  const [shiftState, setShiftState] = useState(() => {
-    const saved = loadJson('propio_shift_online_v2', null);
-    if (saved && saved.dateISO === getTodayISO()) {
-      return {
-        dateISO: saved.dateISO,
-        accumulatedSec: Math.max(0, Number(saved.accumulatedSec || 0)),
-        isOnline: Boolean(saved.isOnline),
-        segmentStartMs: saved.isOnline ? Number(saved.segmentStartMs || Date.now()) : null,
-      };
-    }
-    return { dateISO: getTodayISO(), accumulatedSec: 0, isOnline: false, segmentStartMs: null };
-  });
-  const [shiftNowMs, setShiftNowMs] = useState(() => Date.now());
-  const [idlePromptSnoozedUntilMs, setIdlePromptSnoozedUntilMs] = useState(0);
-  const [autoPauseNotice, setAutoPauseNotice] = useState(null);
-  const hadPortalTabDuringShiftRef = useRef(false);
-  const portalClosedSinceRef = useRef(null);
-
-  useEffect(() => {
-    localStorage.setItem('propio_shift_online_v2', JSON.stringify(shiftState));
-  }, [shiftState]);
-
-  useEffect(() => {
-    if (!shiftState.isOnline) return undefined;
-    const id = setInterval(() => setShiftNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [shiftState.isOnline]);
-
-  // Auto-clock-in when a call starts so online shift time tracks seamlessly
-  useEffect(() => {
-    if (!isCallActive || !activeCallStartMs) return;
-    setShiftState((prev) => {
-      if (prev.dateISO === todayISO && prev.isOnline) return prev;
-      const baseAcc = prev.dateISO === todayISO ? prev.accumulatedSec : 0;
-      return {
-        dateISO: todayISO,
-        accumulatedSec: baseAcc,
-        isOnline: true,
-        segmentStartMs: activeCallStartMs,
-      };
-    });
-    setShiftNowMs(Date.now());
-  }, [isCallActive, activeCallStartMs, todayISO]);
-
-  const handleToggleShiftOnline = useCallback(() => {
-    const now = Date.now();
-    setShiftNowMs(now);
-    setAutoPauseNotice(null);
-    setShiftState((prev) => {
-      const sameDay = prev.dateISO === todayISO;
-      const baseAcc = sameDay ? prev.accumulatedSec : 0;
-      if (sameDay && prev.isOnline) {
-        const deltaSec = prev.segmentStartMs
-          ? Math.max(0, (now - prev.segmentStartMs) / 1000)
-          : 0;
-        return {
-          dateISO: todayISO,
-          accumulatedSec: Math.round(baseAcc + deltaSec),
-          isOnline: false,
-          segmentStartMs: null,
-        };
-      }
-      return {
-        dateISO: todayISO,
-        accumulatedSec: baseAcc,
-        isOnline: true,
-        segmentStartMs: now,
-      };
-    });
-  }, [todayISO]);
-
-  const handleAdjustShiftSeconds = useCallback(
-    (deltaSec) => {
-      const now = Date.now();
-      setShiftNowMs(now);
-      setShiftState((prev) => {
-        const sameDay = prev.dateISO === todayISO;
-        const baseAcc = sameDay ? prev.accumulatedSec : 0;
-        const liveDelta =
-          sameDay && prev.isOnline && prev.segmentStartMs
-            ? Math.max(0, (now - prev.segmentStartMs) / 1000)
-            : 0;
-        const currentTotal = baseAcc + liveDelta;
-        const nextTotal = Math.max(0, Math.round(currentTotal + deltaSec));
-        const keepRunning = nextTotal > 0 && sameDay && prev.isOnline;
-        return {
-          dateISO: todayISO,
-          accumulatedSec: nextTotal,
-          isOnline: keepRunning,
-          segmentStartMs: keepRunning ? now : null,
-        };
-      });
-    },
-    [todayISO]
-  );
-
-  const handleSetExactShiftSeconds = useCallback(
-    (exactSec) => {
-      const now = Date.now();
-      const safeSec = Math.max(0, Math.min(24 * 3600, Math.round(Number(exactSec) || 0)));
-      setShiftNowMs(now);
-      setAutoPauseNotice(null);
-      setShiftState((prev) => {
-        const sameDay = prev.dateISO === todayISO;
-        const keepRunning = safeSec > 0 && sameDay && prev.isOnline;
-        return {
-          dateISO: todayISO,
-          accumulatedSec: safeSec,
-          isOnline: keepRunning,
-          segmentStartMs: keepRunning ? now : null,
-        };
-      });
-    },
-    [todayISO]
-  );
-
-  const handleResetShiftOnly = useCallback(() => {
-    hadPortalTabDuringShiftRef.current = false;
-    portalClosedSinceRef.current = null;
-    setAutoPauseNotice(null);
-    setIdlePromptSnoozedUntilMs(0);
-    setShiftState({
-      dateISO: todayISO,
-      accumulatedSec: 0,
-      isOnline: false,
-      segmentStartMs: null,
-    });
-  }, [todayISO]);
-
   // Crash-safe recovered call checkpoint (if browser crashed / GPU froze / reloaded mid-call)
   const [recoveredCall, setRecoveredCall] = useState(() => {
     const saved = loadJson('propio_active_call_checkpoint_v2', null);
@@ -769,7 +639,6 @@ export default function App() {
         setCallsToday([]);
         setManualAdjustment(0);
         setManualSecondsAdj(0);
-        setShiftState({ dateISO: nowIso, accumulatedSec: 0, isOnline: false, segmentStartMs: null });
       }
     }, 15000);
     return () => clearInterval(id);
@@ -1378,7 +1247,6 @@ export default function App() {
     setManualAdjustment(0);
     setManualSecondsAdj(0);
     setRecoveredCall(null);
-    setShiftState({ dateISO: todayISO, accumulatedSec: 0, isOnline: false, segmentStartMs: null });
     localStorage.removeItem('propio_active_call_checkpoint_v2');
   };
 
@@ -1449,13 +1317,6 @@ export default function App() {
       { id: 'sample-2', name: 'Savings Fund', cost: 180, category: 'savings' },
       { id: 'sample-3', name: 'Noise-Canceling Headset', cost: 90, category: 'personal' },
     ]);
-    setShiftState({
-      dateISO: todayISO,
-      accumulatedSec: 5 * 3600 + 25 * 60,
-      isOnline: true,
-      segmentStartMs: Date.now() - 4 * 60 * 1000,
-    });
-    setShiftNowMs(Date.now());
   };
 
   const handleResetProjection = useCallback(() => {
@@ -1767,138 +1628,6 @@ export default function App() {
       : settings.biweeklyGoal ?? 600
   );
 
-  // Live online shift seconds (always >= totalSecondsToday once started or calls logged)
-  const rawShiftSeconds =
-    shiftState.dateISO === todayISO
-      ? shiftState.accumulatedSec +
-      (shiftState.isOnline && shiftState.segmentStartMs
-        ? Math.max(0, (shiftNowMs - shiftState.segmentStartMs) / 1000)
-        : 0)
-      : 0;
-  const onlineShiftSeconds = Math.max(
-    rawShiftSeconds,
-    shiftState.isOnline || rawShiftSeconds > 0 ? totalSecondsToday : 0
-  );
-
-  // Waiting time since last completed call (while clocked in & idle)
-  const lastCallEndMsToday = useMemo(() => {
-    if (!callsToday.length) return 0;
-    return callsToday.reduce(
-      (maxMs, c) => Math.max(maxMs, Number(c.endTimeMs || (c.startTimeMs || 0) + (c.durationSec || 0) * 1000)),
-      0
-    );
-  }, [callsToday]);
-
-  const waitingSeconds = useMemo(() => {
-    if (!shiftState.isOnline || isCallActive || shiftState.dateISO !== todayISO) return 0;
-    const anchor = Math.max(lastCallEndMsToday, Number(shiftState.segmentStartMs || 0));
-    if (!anchor) return 0;
-    return Math.max(0, Math.floor((shiftNowMs - anchor) / 1000));
-  }, [shiftState.isOnline, shiftState.dateISO, shiftState.segmentStartMs, isCallActive, lastCallEndMsToday, shiftNowMs, todayISO]);
-
-  // Trim forgotten idle waiting time and pause shift cleanly
-  const handleTrimIdleAndPause = useCallback(
-    (trimSec = waitingSeconds) => {
-      const now = Date.now();
-      setShiftNowMs(now);
-      setIdlePromptSnoozedUntilMs(0);
-      setShiftState((prev) => {
-        const sameDay = prev.dateISO === todayISO;
-        const baseAcc = sameDay ? prev.accumulatedSec : 0;
-        const liveDelta =
-          sameDay && prev.isOnline && prev.segmentStartMs
-            ? Math.max(0, (now - prev.segmentStartMs) / 1000)
-            : 0;
-        const trimmed = Math.max(
-          Math.round(totalSecondsToday),
-          Math.max(0, Math.round(baseAcc + liveDelta - Math.max(0, trimSec)))
-        );
-        return {
-          dateISO: todayISO,
-          accumulatedSec: trimmed,
-          isOnline: false,
-          segmentStartMs: null,
-        };
-      });
-    },
-    [todayISO, totalSecondsToday, waitingSeconds]
-  );
-
-  // Trim forgotten idle waiting time and STAY Online starting fresh from 0m right now
-  const handleTrimIdleAndKeepOnline = useCallback(
-    (trimSec = waitingSeconds) => {
-      const now = Date.now();
-      setShiftNowMs(now);
-      setIdlePromptSnoozedUntilMs(0);
-      setAutoPauseNotice(null);
-      setShiftState((prev) => {
-        const sameDay = prev.dateISO === todayISO;
-        const baseAcc = sameDay ? prev.accumulatedSec : 0;
-        const liveDelta =
-          sameDay && prev.isOnline && prev.segmentStartMs
-            ? Math.max(0, (now - prev.segmentStartMs) / 1000)
-            : 0;
-        const trimmed = Math.max(
-          Math.round(totalSecondsToday),
-          Math.max(0, Math.round(baseAcc + liveDelta - Math.max(0, trimSec)))
-        );
-        return {
-          dateISO: todayISO,
-          accumulatedSec: trimmed,
-          isOnline: true,
-          segmentStartMs: now,
-        };
-      });
-    },
-    [todayISO, totalSecondsToday, waitingSeconds]
-  );
-
-  const handleSnoozeIdlePrompt = useCallback(() => {
-    setIdlePromptSnoozedUntilMs(Date.now() + 30 * 60 * 1000);
-  }, []);
-
-  // Safeguard 1: Auto-pause online shift if Edge Auto-Sensor detects portal tab closed for > 2 min
-  useEffect(() => {
-    if (!shiftState.isOnline || isCallActive || !isExtBridgeConnected) {
-      portalClosedSinceRef.current = null;
-      return;
-    }
-    if (watchedPortalTabsCount > 0) {
-      hadPortalTabDuringShiftRef.current = true;
-      portalClosedSinceRef.current = null;
-      return;
-    }
-    if (!hadPortalTabDuringShiftRef.current) return;
-
-    const now = shiftNowMs;
-    if (!portalClosedSinceRef.current) {
-      portalClosedSinceRef.current = now;
-      return;
-    }
-    if (now - portalClosedSinceRef.current >= 2 * 60 * 1000) {
-      const deadSec = Math.round((now - portalClosedSinceRef.current) / 1000);
-      portalClosedSinceRef.current = null;
-      hadPortalTabDuringShiftRef.current = false;
-      handleTrimIdleAndPause(deadSec);
-      setAutoPauseNotice(t.autoPausedPortal);
-    }
-  }, [
-    shiftState.isOnline,
-    isCallActive,
-    isExtBridgeConnected,
-    watchedPortalTabsCount,
-    shiftNowMs,
-    handleTrimIdleAndPause,
-    t.autoPausedPortal,
-  ]);
-
-  const showIdleRollbackPrompt =
-    shiftState.isOnline &&
-    shiftState.dateISO === todayISO &&
-    !isCallActive &&
-    waitingSeconds >= 15 * 60 &&
-    shiftNowMs >= idlePromptSnoozedUntilMs;
-
   // Live call surge calculation (locked onto matching window even after that window ends!)
   const activeCallSurgeCalc = useMemo(() => {
     const base = getBaseRate(activeCallType);
@@ -1907,12 +1636,12 @@ export default function App() {
     }
     return computeCallEarningsWithWindows(
       activeCallStartMs,
-      Math.max(activeCallStartMs, clockMs || shiftNowMs),
+      Math.max(activeCallStartMs, clockMs),
       base,
       rateWindows,
       todayISO
     );
-  }, [isCallActive, activeCallStartMs, activeCallType, getBaseRate, clockMs, shiftNowMs, rateWindows, todayISO]);
+  }, [isCallActive, activeCallStartMs, activeCallType, getBaseRate, clockMs, rateWindows, todayISO]);
 
   // Compute today's surge bonus separately (for portal reconciliation & Floating Buddy)
   const todaySurgeBonusDollars = useMemo(() => {
@@ -1939,7 +1668,6 @@ export default function App() {
       [todayISO]: {
         earnings: totalEarnedToday,
         seconds: totalSecondsToday,
-        shiftSeconds: Math.round(onlineShiftSeconds),
         callsCount: callsToday.length,
       },
     };
@@ -1966,7 +1694,6 @@ export default function App() {
     todayISO,
     totalEarnedToday,
     totalSecondsToday,
-    onlineShiftSeconds,
     callsToday.length,
     currentModeKey,
     activeCycleAnchorISO,
@@ -2207,82 +1934,6 @@ export default function App() {
         </div>
       )}
 
-      {showIdleRollbackPrompt && (
-        <div
-          style={{
-            padding: '0.72rem 0.95rem',
-            borderRadius: '10px',
-            background: 'rgba(245, 158, 11, 0.12)',
-            border: '1px solid rgba(245, 158, 11, 0.38)',
-            color: '#fde68a',
-            fontSize: '0.81rem',
-            marginBottom: '1rem',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '0.75rem',
-            flexWrap: 'wrap',
-          }}
-        >
-          <span>
-            <strong>{t.didYouTakeBreak}</strong> {Math.round(waitingSeconds / 60)}m {t.idleSinceLast}
-          </span>
-          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => handleTrimIdleAndKeepOnline(waitingSeconds)}
-              className="btn btn-primary"
-              style={{ padding: '0.32rem 0.72rem', fontSize: '0.75rem', background: '#22c55e', color: '#0b0e14' }}
-            >
-              {t.eraseIdlePrefix} -{Math.round(waitingSeconds / 60)}m · {t.backNow}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTrimIdleAndPause(waitingSeconds)}
-              className="btn btn-primary"
-              style={{ padding: '0.32rem 0.72rem', fontSize: '0.75rem', background: '#f59e0b', color: '#0b0e14' }}
-            >
-              {t.eraseIdlePrefix} -{Math.round(waitingSeconds / 60)}m · {t.pauseShort}
-            </button>
-            <button
-              type="button"
-              onClick={handleSnoozeIdlePrompt}
-              className="ghost-action"
-              style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', color: '#fef3c7', borderColor: 'rgba(251, 191, 36, 0.45)' }}
-            >
-              {t.slowQueue}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {autoPauseNotice && (
-        <div
-          style={{
-            padding: '0.68rem 0.95rem',
-            borderRadius: '10px',
-            background: 'rgba(56, 189, 248, 0.11)',
-            border: '1px solid rgba(56, 189, 248, 0.34)',
-            color: '#bae6fd',
-            fontSize: '0.8rem',
-            marginBottom: '1rem',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '0.5rem',
-          }}
-        >
-          <span>{autoPauseNotice}</span>
-          <button
-            type="button"
-            onClick={() => setAutoPauseNotice(null)}
-            style={{ background: 'none', border: 'none', color: '#bae6fd', cursor: 'pointer' }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
       {recoveredCall && !isCallActive && (
         <div
           style={{
@@ -2394,16 +2045,10 @@ export default function App() {
         totalEarnedToday={totalEarnedToday}
         totalSecondsToday={totalSecondsToday}
         todaySurgeBonusDollars={todaySurgeBonusDollars}
-        onlineShiftSeconds={onlineShiftSeconds}
-        isShiftOnline={shiftState.isOnline && shiftState.dateISO === todayISO}
-        waitingSeconds={waitingSeconds}
-        nowMs={shiftNowMs}
-        onToggleShiftOnline={handleToggleShiftOnline}
-        onAdjustShiftSeconds={handleAdjustShiftSeconds}
-        onSetExactShiftSeconds={handleSetExactShiftSeconds}
-        onResetShiftOnly={handleResetShiftOnly}
-        onTrimIdleKeepOnline={handleTrimIdleAndKeepOnline}
-        onTrimIdleAndPause={handleTrimIdleAndPause}
+        onlineShiftSeconds={0}
+        isShiftOnline={false}
+        waitingSeconds={0}
+        nowMs={clockMs}
         localDailyHistory={localDailyHistory}
         payPeriodSnap={payPeriodSnap}
         callsToday={callsToday}
@@ -2590,10 +2235,10 @@ export default function App() {
         totalSecondsToday={totalSecondsToday}
         callsCountToday={callsToday.length}
         todaySurgeBonusDollars={todaySurgeBonusDollars}
-        onlineShiftSeconds={onlineShiftSeconds}
-        isShiftOnline={shiftState.isOnline && shiftState.dateISO === todayISO}
-        waitingSeconds={waitingSeconds}
-        showIdleRollbackPrompt={showIdleRollbackPrompt}
+        onlineShiftSeconds={0}
+        isShiftOnline={false}
+        waitingSeconds={0}
+        showIdleRollbackPrompt={false}
         dailyGoalDollars={dailyGoalDollars}
         dailyTargetHours={activeTodayTargetHours}
         dailyTargetLabel={payPeriodSnap.activeSimHoursLabel}
@@ -2614,10 +2259,6 @@ export default function App() {
         onSwitchCallType={setActiveCallType}
         onStopCall={handleStopCall}
         onDiscardCall={handleDiscardActiveCall}
-        onToggleShiftOnline={handleToggleShiftOnline}
-        onTrimIdleKeepOnline={handleTrimIdleAndKeepOnline}
-        onTrimIdleAndPause={handleTrimIdleAndPause}
-        onSnoozeIdlePrompt={handleSnoozeIdlePrompt}
       />
     </div>
   );
